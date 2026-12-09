@@ -17,7 +17,7 @@
 | C2 观测 v0 | ✅ macOS | 1 元素 / 1301 字 / AX 35；ref 稳定；缓存 11µs |
 | C3 动作/核验 v0 | ✅ macOS | 点击 Learn more → Verified；导航后 StaleRef |
 | 最小 Agent loop | ✅ macOS | scripted 2 步；OpenAI/Anthropic 真实模型 3 步 |
-| React chrome UI | ✅ macOS | 标签/地址栏/双向状态桥 |
+| React chrome UI | ✅ macOS | 72px 无边框 chrome + 自定义窗口控件 + 双向桥 |
 | Agent 面板 | ✅ macOS | 右侧 CEF + 流式事件/工具卡 |
 | 审批/取消 | ✅ macOS | 副作用工具 Allow/Deny；停止拒绝挂起审批 |
 | 会话历史 | ✅ macOS | 内存历史，重载恢复；重启丢失 |

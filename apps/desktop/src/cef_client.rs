@@ -21,6 +21,7 @@ pub struct BrowserState {
     /// `Some(index)` for content tabs, `None` for the chrome UI browser.
     pub tab: Option<usize>,
     /// Draggable chrome regions reported by the renderer (CSS app-region).
+    #[cfg(target_os = "macos")]
     pub drag_regions: Vec<DragRect>,
     /// Runtime used to spawn the CDP actor when the browser is created.
     pub cdp_runtime: Option<tokio::runtime::Handle>,
@@ -30,6 +31,7 @@ pub struct BrowserState {
     pub cdp_page: Option<Arc<mk_host_cef::PageSession>>,
 }
 
+#[cfg(target_os = "macos")]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DragRect {
     pub x: f64,
@@ -68,6 +70,7 @@ wrap_client! {
             ))
         }
 
+        #[cfg(target_os = "macos")]
         fn drag_handler(&self) -> Option<DragHandler> {
             Some(MankongDragHandler::new(Arc::clone(&self.state)))
         }
@@ -272,6 +275,7 @@ wrap_display_handler! {
     }
 }
 
+#[cfg(target_os = "macos")]
 wrap_drag_handler! {
     struct MankongDragHandler {
         state: SharedBrowser,

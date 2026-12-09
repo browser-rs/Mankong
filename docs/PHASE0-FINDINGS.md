@@ -448,7 +448,7 @@ MANKONG_AUTOSWITCH_MS=3000 RUST_LOG=info target/bundle/mankong-desktop.app/Conte
 | C2 结构化观测 | ✅ macOS（v0） | example.com 1 元素 / 1301 字 |
 | C3 动作 + 核验 | ✅ macOS（v0） | 点击 Learn more → Verified |
 | 最小 Agent loop | ✅ macOS | scripted 2 步；真实 Qwen3.8 3 步 |
-| React chrome UI | ✅ macOS（v0） | 标签/地址栏/Agent 入口 + WS 双向桥 |
+| React chrome UI | ✅ macOS（v0） | 72px 无边框 chrome + 自定义窗口控件 + WS 双向桥 |
 | Agent 面板 | ✅ macOS（v0） | 右侧 CEF 面板，流式事件/工具卡 |
 | 审批 / 取消 | ✅ macOS | 副作用工具 Allow/Deny；停止按钮拒绝挂起审批 |
 | 会话历史 | ✅ macOS | 面板内存历史，200 条/512KB，重载恢复 |
