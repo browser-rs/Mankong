@@ -2,16 +2,25 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 
-const TABS = ["Example", "Tab B"];
-const token = new URLSearchParams(window.location.search).get("token") ?? "";
+const FALLBACK_TABS = [
+  { index: 0, title: "Example", url: "https://example.com/" },
+  { index: 1, title: "Tab B", url: "" },
+];
+
+function displayUrl(url) {
+  if (!url || url.startsWith("data:")) return "";
+  return url;
+}
 
 function useBridge() {
   const socket = useRef(null);
   const [connected, setConnected] = useState(false);
+  const [state, setState] = useState(null);
 
   useEffect(() => {
     let closed = false;
     let retry;
+    const token = new URLSearchParams(window.location.search).get("token") ?? "";
 
     const connect = () => {
       if (closed) return;
@@ -20,6 +29,14 @@ function useBridge() {
       );
       socket.current = ws;
       ws.onopen = () => setConnected(true);
+      ws.onmessage = (event) => {
+        try {
+          const message = JSON.parse(event.data);
+          if (message.type === "state") setState(message);
+        } catch {
+          // Ignore malformed bridge messages.
+        }
+      };
       ws.onclose = () => {
         setConnected(false);
         retry = window.setTimeout(connect, 500);
@@ -42,17 +59,28 @@ function useBridge() {
     }
   };
 
-  return { connected, send };
+  return { connected, send, state };
 }
 
 function Chrome() {
-  const [active, setActive] = useState(0);
+  const [activeLocal, setActiveLocal] = useState(0);
   const [url, setUrl] = useState("https://example.com/");
-  const [agent, setAgent] = useState(false);
-  const { connected, send } = useBridge();
+  const [editing, setEditing] = useState(false);
+  const [agentLocal, setAgentLocal] = useState(false);
+  const { connected, send, state } = useBridge();
+
+  const tabs = state?.tabs?.length ? state.tabs : FALLBACK_TABS;
+  const active = state?.active ?? activeLocal;
+  const agent = state?.agent ?? agentLocal;
+
+  useEffect(() => {
+    if (!editing && state) {
+      setUrl(displayUrl(state.url));
+    }
+  }, [editing, state]);
 
   const selectTab = (index) => {
-    setActive(index);
+    setActiveLocal(index);
     send({ type: "tab.select", index });
   };
 
@@ -65,14 +93,15 @@ function Chrome() {
     <div className="chrome">
       <div className="tabs">
         <div className="tabs-left">
-          {TABS.map((label, index) => (
+          {tabs.map((tab, index) => (
             <button
-              key={label}
-              className={`tab ${active === index ? "active" : ""}`}
-              onClick={() => selectTab(index)}
+              key={tab.index ?? index}
+              className={`tab ${active === (tab.index ?? index) ? "active" : ""}`}
+              onClick={() => selectTab(tab.index ?? index)}
+              title={tab.url || tab.title}
             >
-              <span className="dot" />
-              {label}
+              <span className={`dot ${tab.loading ? "loading" : ""}`} />
+              {tab.title || `Tab ${index + 1}`}
             </button>
           ))}
           <button className="tab ghost" title="New tab">
@@ -85,13 +114,25 @@ function Chrome() {
       </div>
 
       <div className="toolbar">
-        <button className="icon" title="Back" onClick={() => send({ type: "command", name: "back" })}>
+        <button
+          className="icon"
+          title="Back"
+          onClick={() => send({ type: "command", name: "back" })}
+        >
           ‹
         </button>
-        <button className="icon" title="Forward" onClick={() => send({ type: "command", name: "forward" })}>
+        <button
+          className="icon"
+          title="Forward"
+          onClick={() => send({ type: "command", name: "forward" })}
+        >
           ›
         </button>
-        <button className="icon" title="Reload" onClick={() => send({ type: "command", name: "reload" })}>
+        <button
+          className="icon"
+          title="Reload"
+          onClick={() => send({ type: "command", name: "reload" })}
+        >
           ⟳
         </button>
         <input
@@ -99,8 +140,13 @@ function Chrome() {
           value={url}
           spellCheck={false}
           onChange={(event) => setUrl(event.target.value)}
+          onFocus={() => setEditing(true)}
+          onBlur={() => setEditing(false)}
           onKeyDown={(event) => {
-            if (event.key === "Enter") navigate();
+            if (event.key === "Enter") {
+              setEditing(false);
+              navigate();
+            }
           }}
           placeholder="Search or enter URL"
         />
@@ -108,7 +154,7 @@ function Chrome() {
           className={`agent ${agent ? "active" : ""}`}
           onClick={() => {
             const next = !agent;
-            setAgent(next);
+            setAgentLocal(next);
             send({ type: "agent.toggle", open: next });
           }}
         >

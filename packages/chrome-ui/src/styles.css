@@ -82,6 +82,10 @@ body,
   flex: none;
 }
 
+.dot.loading {
+  background: #f0b04a;
+}
+
 .status {
   font-size: 11px;
   letter-spacing: 0.02em;

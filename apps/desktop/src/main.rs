@@ -35,6 +35,7 @@ pub enum UserEvent {
     CdpSmoke,
     RunAgent,
     ChromeCommand(serde_json::Value),
+    ChromeRefresh,
 }
 
 fn main() {

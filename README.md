@@ -13,7 +13,7 @@
 
 ## 当前状态
 
-**A1/A2/A4/A5 + C1/C2/C3 + 最小 Agent loop + React chrome UI 已在 macOS arm64 通过首轮验收**：winit 窗口 + React chrome（标签/地址栏/Agent 入口）+ 两个 content browser + external pump；窗口 resize；标签切换；CDP session；稳定 ref + epoch 的结构化观测；AX 融合；观测缓存；真实点击 + before/after 核验；导航后旧 ref 返回 `StaleRef`；`mk-tools` + `mk-agent` 跑通 scripted 和真实 Qwen3.8-Flash-Next（OpenAI / Anthropic 两条适配器）任务。空闲 CPU 约 4.2%（主进程）/ 4.7%（含 helper），主进程 RSS 约 190MB，bundle 约 339MB。IME 组合输入仍需人工验证。
+**A1/A2/A4/A5 + C1/C2/C3 + 最小 Agent loop + React chrome UI 已在 macOS arm64 通过首轮验收**：winit 窗口 + React chrome（标签/地址栏/Agent 入口 + 双向状态桥）+ 两个 content browser + external pump；窗口 resize；标签切换；CDP session；稳定 ref + epoch 的结构化观测；AX 融合；观测缓存；真实点击 + before/after 核验；导航后旧 ref 返回 `StaleRef`；`mk-tools` + `mk-agent` 跑通 scripted 和真实 Qwen3.8-Flash-Next（OpenAI / Anthropic 两条适配器）任务。空闲 CPU 约 4.2%（主进程）/ 4.7%（含 helper），主进程 RSS 约 190MB，bundle 约 339MB。IME 组合输入仍需人工验证。
 
 已搭好最小工作区：
 
@@ -27,7 +27,7 @@ crates/mk-agent     # 最小 Agent loop + Scripted/OpenAI/Anthropic 模型
 packages/chrome-ui  # React + Vite chrome UI（构建到 dist 后嵌入二进制）
 ```
 
-当前目标：**把 chrome UI 接到真实浏览器状态，并继续补 Agent 面板与多标签能力**。
+当前目标：**把 Agent 面板接到 `mk-agent`，并补多标签/审批/预算/轨迹**。
 
 ## 前置依赖
 

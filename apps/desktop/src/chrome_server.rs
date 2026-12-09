@@ -18,8 +18,9 @@ use axum::{
 use futures_util::{SinkExt, StreamExt};
 use rust_embed::RustEmbed;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use tokio::net::TcpListener;
+use tokio::sync::broadcast;
 use winit::event_loop::EventLoopProxy;
 
 use crate::UserEvent;
@@ -32,6 +33,7 @@ struct Assets;
 struct AppState {
     token: String,
     proxy: EventLoopProxy<UserEvent>,
+    state_tx: broadcast::Sender<Value>,
 }
 
 #[derive(Deserialize)]
@@ -39,19 +41,33 @@ struct TokenQuery {
     token: Option<String>,
 }
 
-/// Start the loopback server and return the URL the chrome browser should load.
+/// Handle used by the desktop app to publish state and address the UI URL.
+pub struct ChromeBridge {
+    pub url: String,
+    state_tx: broadcast::Sender<Value>,
+}
+
+impl ChromeBridge {
+    pub fn publish(&self, value: Value) {
+        let _ = self.state_tx.send(value);
+    }
+}
+
+/// Start the loopback server and return the bridge/URL.
 pub fn start(
     proxy: EventLoopProxy<UserEvent>,
     runtime: &tokio::runtime::Handle,
-) -> Result<String, std::io::Error> {
+) -> Result<ChromeBridge, std::io::Error> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     listener.set_nonblocking(true)?;
     let addr: SocketAddr = listener.local_addr()?;
     let token = uuid::Uuid::new_v4().to_string();
+    let (state_tx, _) = broadcast::channel(64);
 
     let state = AppState {
         token: token.clone(),
         proxy,
+        state_tx: state_tx.clone(),
     };
 
     let app = Router::new()
@@ -71,7 +87,10 @@ pub fn start(
     });
 
     tracing::info!(port = addr.port(), "chrome UI server started");
-    Ok(format!("http://127.0.0.1:{}/?token={}", addr.port(), token))
+    Ok(ChromeBridge {
+        url: format!("http://127.0.0.1:{}/?token={}", addr.port(), token),
+        state_tx,
+    })
 }
 
 async fn index() -> Response {
@@ -107,22 +126,47 @@ async fn ws(
 
 async fn handle_socket(socket: WebSocket, state: AppState) {
     let (mut sender, mut receiver) = socket.split();
+    let mut state_rx = state.state_tx.subscribe();
 
-    let ready = serde_json::json!({ "type": "ready" }).to_string();
+    let ready = json!({ "type": "ready" }).to_string();
     let _ = sender.send(Message::Text(ready.into())).await;
+    let _ = state.proxy.send_event(UserEvent::ChromeCommand(json!({
+        "type": "state.request"
+    })));
 
-    while let Some(Ok(message)) = receiver.next().await {
-        let Message::Text(text) = message else {
-            continue;
-        };
-        match serde_json::from_str::<Value>(text.as_str()) {
-            Ok(value) => {
-                if let Err(error) = state.proxy.send_event(UserEvent::ChromeCommand(value)) {
-                    tracing::warn!(%error, "failed to forward chrome command");
-                    break;
+    loop {
+        tokio::select! {
+            message = receiver.next() => {
+                match message {
+                    Some(Ok(Message::Text(text))) => {
+                        match serde_json::from_str::<Value>(text.as_str()) {
+                            Ok(value) => {
+                                if let Err(error) = state.proxy.send_event(UserEvent::ChromeCommand(value)) {
+                                    tracing::warn!(%error, "failed to forward chrome command");
+                                    break;
+                                }
+                            }
+                            Err(error) => tracing::warn!(%error, "invalid chrome command"),
+                        }
+                    }
+                    Some(Ok(_)) => {}
+                    _ => break,
                 }
             }
-            Err(error) => tracing::warn!(%error, "invalid chrome command"),
+            update = state_rx.recv() => {
+                match update {
+                    Ok(value) => {
+                        if sender
+                            .send(Message::Text(value.to_string().into()))
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
         }
     }
 }

@@ -286,20 +286,23 @@ Phase 0 的 chrome 层已经从 data URL 占位页换成真实 React UI：
   - `tab.select { index }` → 切换 content browser；
   - `navigate { url }` → 当前标签 `Page.navigate`；
   - `command { name: back|forward|reload }` → 当前标签历史/刷新；
-  - `agent.toggle { open }` → 目前只记录日志。
+  - `agent.toggle { open }` → 记录状态并回推；
+  - `state.request` → 请求当前状态。
+- Rust 通过同一个 WebSocket 回推：
+  - `{ type: "state", active, url, tabs: [{index,title,url,loading}], agent }`；
+  - 在 title/address/loading 变化、标签切换、Agent 开关时触发。
 
 实测：
 
-- UI 正常渲染：标签栏（Example / Tab B / +）、地址栏、Agent 按钮、`bridge` 连接状态；
-- 通过 WS 发送 `tab.select index=1`，桌面端成功切换 content 到 Tab B，截图确认；
+- UI 正常渲染：标签栏（Example Domain / Tab B / +）、地址栏、Agent 按钮、`bridge` 连接状态；
+- 通过 WS 发送 `tab.select index=1`：内容切到 Tab B，UI 同时把 Tab B 高亮、地址栏清空（data URL 不显示）、窗口标题变为 Tab B；
 - chrome UI 与内容 browser 分层正常（88px chrome + 下方 content）。
 
 安全/边界：
 
 - 目前只绑 `127.0.0.1`，随机端口 + token；这是 Phase 0 开发路径；
 - 生产化仍建议改成 `mankong://ui` + CEF Message Router，避免本地 HTTP 端口；
-- UI 状态目前是单向命令（UI → Rust），Rust 还没把 active tab/URL/title 推回 UI；
-- Agent 面板还没有真正展开，只保留了入口和命令。
+- Agent 面板还没有真正展开，只保留了入口、状态和命令。
 
 ---
 
@@ -365,9 +368,9 @@ MANKONG_AUTOSWITCH_MS=3000 RUST_LOG=info target/bundle/mankong-desktop.app/Conte
 | C2 结构化观测 | ✅ macOS（v0） | example.com 1 元素 / 1301 字 |
 | C3 动作 + 核验 | ✅ macOS（v0） | 点击 Learn more → Verified |
 | 最小 Agent loop | ✅ macOS | scripted 2 步；真实 Qwen3.8 3 步 |
-| React chrome UI | ✅ macOS（v0） | 标签/地址栏/Agent 入口 + WS 桥 |
-| UI ↔ Rust 状态回推 | ⬜ | 目前只有 UI → Rust 命令 |
-| Agent 面板 | ⬜ | 只有按钮和日志 |
+| React chrome UI | ✅ macOS（v0） | 标签/地址栏/Agent 入口 + WS 双向桥 |
+| UI ↔ Rust 状态回推 | ✅ macOS | active/tabs/url/loading/agent |
+| Agent 面板 | ⬜ | 只有按钮和状态 |
 | IME 组合输入 | 待人工 | 地址栏/内容 input 已具备；自动化不可靠 |
 | HTTPS 首次连接失败 | 观察 | `ERR_CONNECTION_CLOSED` 后重试成功；需排查代理/网络/证书路径 |
 | 总内存 ~830MB | 观察 | 3 个 browser；后续做标签丢弃/进程计数 |

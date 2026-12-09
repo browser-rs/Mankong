@@ -171,6 +171,7 @@ wrap_load_handler! {
                 .lock()
                 .expect("browser state poisoned")
                 .loading = is_loading != 0;
+            let _ = self.proxy.send_event(UserEvent::ChromeRefresh);
         }
 
         fn on_load_end(
@@ -199,6 +200,7 @@ wrap_load_handler! {
             }
 
             let _ = self.proxy.send_event(UserEvent::LoadEnd);
+            let _ = self.proxy.send_event(UserEvent::ChromeRefresh);
         }
 
         fn on_load_error(
@@ -238,6 +240,7 @@ wrap_display_handler! {
                 .expect("browser state poisoned")
                 .url = url.clone();
             tracing::info!(%url, "address changed");
+            let _ = self.proxy.send_event(UserEvent::ChromeRefresh);
         }
 
         fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
@@ -250,6 +253,7 @@ wrap_display_handler! {
             if let Some(tab) = tab {
                 let _ = self.proxy.send_event(UserEvent::Title { tab, title });
             }
+            let _ = self.proxy.send_event(UserEvent::ChromeRefresh);
         }
     }
 }

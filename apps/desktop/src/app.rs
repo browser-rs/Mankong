@@ -49,6 +49,8 @@ pub struct DesktopApp {
     cef_initialized: bool,
     runtime: tokio::runtime::Runtime,
     chrome_url: String,
+    chrome_bridge: Option<crate::chrome_server::ChromeBridge>,
+    agent_open: bool,
     autoswitch_started: bool,
     #[cfg(target_os = "macos")]
     pump_timer: Option<core_foundation::runloop::CFRunLoopTimer>,
@@ -61,13 +63,14 @@ impl DesktopApp {
             .build()
             .expect("failed to create tokio runtime");
 
-        let chrome_url = match crate::chrome_server::start(proxy.clone(), runtime.handle()) {
-            Ok(url) => url,
-            Err(error) => {
-                tracing::warn!(%error, "failed to start chrome UI server; using placeholder");
-                CHROME_URL.to_string()
-            }
-        };
+        let (chrome_url, chrome_bridge) =
+            match crate::chrome_server::start(proxy.clone(), runtime.handle()) {
+                Ok(bridge) => (bridge.url.clone(), Some(bridge)),
+                Err(error) => {
+                    tracing::warn!(%error, "failed to start chrome UI server; using placeholder");
+                    (CHROME_URL.to_string(), None)
+                }
+            };
 
         Self {
             args,
@@ -81,6 +84,8 @@ impl DesktopApp {
             cef_initialized: false,
             runtime,
             chrome_url,
+            chrome_bridge,
+            agent_open: false,
             autoswitch_started: false,
             #[cfg(target_os = "macos")]
             pump_timer: None,
@@ -206,6 +211,7 @@ impl DesktopApp {
             tabs = self.contents.len(),
             "created chrome and content browsers"
         );
+        self.publish_chrome_state();
 
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
@@ -379,6 +385,7 @@ impl DesktopApp {
             window.set_title(if title.is_empty() { "Mankong" } else { &title });
         }
         tracing::info!(tab = index, "switched content tab");
+        self.publish_chrome_state();
     }
 
     fn close_all_browsers(&self) {
@@ -415,6 +422,46 @@ impl DesktopApp {
                 .cdp_page
                 .clone()
         })
+    }
+
+    fn publish_chrome_state(&self) {
+        let Some(bridge) = self.chrome_bridge.as_ref() else {
+            return;
+        };
+
+        let tabs: Vec<serde_json::Value> = self
+            .contents
+            .iter()
+            .enumerate()
+            .map(|(index, pane)| {
+                let state = pane.state.lock().expect("browser state poisoned");
+                let title = if state.title.is_empty() {
+                    format!("Tab {}", index + 1)
+                } else {
+                    state.title.clone()
+                };
+                json!({
+                    "index": index,
+                    "title": title,
+                    "url": state.url,
+                    "loading": state.loading,
+                })
+            })
+            .collect();
+
+        let active_url = tabs
+            .get(self.active)
+            .and_then(|tab| tab.get("url"))
+            .cloned()
+            .unwrap_or(serde_json::Value::Null);
+
+        bridge.publish(json!({
+            "type": "state",
+            "active": self.active,
+            "url": active_url,
+            "tabs": tabs,
+            "agent": self.agent_open,
+        }));
     }
 }
 
@@ -628,6 +675,7 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
                     .and_then(|value| value.as_str())
                     .unwrap_or("");
                 match kind {
+                    "state.request" => self.publish_chrome_state(),
                     "tab.select" => {
                         if let Some(index) = value.get("index").and_then(|value| value.as_u64()) {
                             self.switch_content(index as usize);
@@ -678,11 +726,14 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
                             .get("open")
                             .and_then(|value| value.as_bool())
                             .unwrap_or(false);
+                        self.agent_open = open;
                         tracing::info!(open, "chrome UI toggled agent");
+                        self.publish_chrome_state();
                     }
                     other => tracing::debug!(other, "unknown chrome command"),
                 }
             }
+            UserEvent::ChromeRefresh => self.publish_chrome_state(),
             UserEvent::RunAgent => {
                 let task = std::env::var("MANKONG_AGENT_TASK").unwrap_or_default();
                 if task.is_empty() {
