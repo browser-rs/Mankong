@@ -13,7 +13,7 @@
 
 ## 当前状态
 
-**A1/A2/A4/A5 + C1/C2/C3 + 最小 Agent loop 已在 macOS arm64 通过首轮验收**：winit 窗口 + chrome browser + 两个 content browser + external pump；窗口 resize；标签切换；CDP session；稳定 ref + epoch 的结构化观测；AX 融合；观测缓存；真实点击 + before/after 核验；导航后旧 ref 返回 `StaleRef`；`mk-tools` + `mk-agent` 跑通 observe → click → finish。空闲 CPU 约 4.2%（主进程）/ 4.7%（含 helper），主进程 RSS 约 190MB，bundle 约 339MB。IME 组合输入仍需人工验证。
+**A1/A2/A4/A5 + C1/C2/C3 + 最小 Agent loop 已在 macOS arm64 通过首轮验收**：winit 窗口 + chrome browser + 两个 content browser + external pump；窗口 resize；标签切换；CDP session；稳定 ref + epoch 的结构化观测；AX 融合；观测缓存；真实点击 + before/after 核验；导航后旧 ref 返回 `StaleRef`；`mk-tools` + `mk-agent` 跑通 scripted 和真实 Qwen3.8-Flash-Next（OpenAI / Anthropic 两条适配器）任务。空闲 CPU 约 4.2%（主进程）/ 4.7%（含 helper），主进程 RSS 约 190MB，bundle 约 339MB。IME 组合输入仍需人工验证。
 
 已搭好最小工作区：
 
@@ -78,6 +78,16 @@ export OPENAI_API_KEY=...
 export OPENAI_BASE_URL=https://api.openai.com/v1
 export OPENAI_MODEL=gpt-4o-mini
 export MANKONG_MODEL=openai
+export MANKONG_AGENT_TASK='Click the Learn more link and report the result'
+```
+
+Anthropic Messages 兼容：
+
+```bash
+export ANTHROPIC_API_KEY=...
+export ANTHROPIC_BASE_URL=https://api.anthropic.com/v1
+export ANTHROPIC_MODEL=claude-3-5-sonnet-latest
+export MANKONG_MODEL=anthropic
 export MANKONG_AGENT_TASK='Click the Learn more link and report the result'
 ```
 

@@ -627,16 +627,22 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
 
                 let model_name =
                     std::env::var("MANKONG_MODEL").unwrap_or_else(|_| "scripted".to_string());
-                let model: Box<dyn mk_agent::Model> = if model_name == "openai" {
-                    match mk_agent::OpenAiModel::from_env() {
+                let model: Box<dyn mk_agent::Model> = match model_name.as_str() {
+                    "openai" => match mk_agent::OpenAiModel::from_env() {
                         Ok(model) => Box::new(model),
                         Err(error) => {
                             tracing::warn!(%error, "agent: failed to create OpenAI model");
                             return;
                         }
-                    }
-                } else {
-                    Box::new(mk_agent::ScriptedModel::default())
+                    },
+                    "anthropic" => match mk_agent::AnthropicModel::from_env() {
+                        Ok(model) => Box::new(model),
+                        Err(error) => {
+                            tracing::warn!(%error, "agent: failed to create Anthropic model");
+                            return;
+                        }
+                    },
+                    _ => Box::new(mk_agent::ScriptedModel::default()),
                 };
 
                 tracing::info!(model = %model_name, %task, "agent starting");

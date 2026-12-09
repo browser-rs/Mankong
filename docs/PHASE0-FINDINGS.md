@@ -243,10 +243,34 @@ export OPENAI_MODEL=gpt-4o-mini
 export MANKONG_MODEL=openai
 ```
 
+真实模型实测（2026-12-09）：
+
+- endpoint：`https://developer.amd.com.cn/radeon/api/v1`
+- model：`Qwen3.8-Flash-Next`
+- 任务：`Click the Learn more link and report the result`
+- 轨迹：`observe` → `click` → `observe` → `finish`，共 **3 步**
+- 结果：成功点击 Learn more，跳转 IANA 的 Example Domains 页，并给出页面内容摘要
+- 说明：该模型返回 `reasoning` 字段；当前适配器只读取 `content` / `tool_calls`，reasoning 忽略
+- 单次模型调用约 2s，整任务约 10s
+
+Anthropic Messages 端点同样可用：
+
+```bash
+export ANTHROPIC_API_KEY=...
+export ANTHROPIC_BASE_URL=https://developer.amd.com.cn/radeon/api/v1
+export ANTHROPIC_MODEL=Qwen3.8-Flash-Next
+export MANKONG_MODEL=anthropic
+```
+
+- 同一任务：`observe` → `click` → `observe` → `finish`，共 3 步；
+- 结果同样是点击 Learn more → IANA Example Domains；
+- 响应 `content` 里包含 `thinking` block，适配器只取 `text` / `tool_use`，thinking 忽略；
+- 这说明 `OpenAiModel` 与 `AnthropicModel` 两条适配器都能对接同一网关。
+
 限制：
 
 - ScriptedModel 是确定性测试规划器，不是通用智能；
-- OpenAI 适配器尚未用真实 key 跑过；
+- 真实模型只验证了一个 OpenAI 兼容端点，其他 provider 仍需跑；
 - 没有多标签/多任务调度、审批 UI、预算控制；
 - `finish` 的 summary 目前会把工具 JSON 原样带出。
 
@@ -310,7 +334,7 @@ MANKONG_AUTOSWITCH_MS=3000 RUST_LOG=info target/bundle/mankong-desktop.app/Conte
 | C1 CDP session | ✅ macOS | 1+1 / screenshot / AX tree 均通 |
 | C2 结构化观测 | ✅ macOS（v0） | example.com 1 元素 / 1301 字 |
 | C3 动作 + 核验 | ✅ macOS（v0） | 点击 Learn more → Verified |
-| 最小 Agent loop | ✅ macOS（scripted） | observe → click → finish，2 步 |
+| 最小 Agent loop | ✅ macOS | scripted 2 步；真实 Qwen3.8 3 步 |
 | IME 组合输入 | 待人工 | 地址栏/内容 input 已具备；自动化不可靠 |
 | HTTPS 首次连接失败 | 观察 | `ERR_CONNECTION_CLOSED` 后重试成功；需排查代理/网络/证书路径 |
 | 总内存 ~830MB | 观察 | 3 个 browser；后续做标签丢弃/进程计数 |

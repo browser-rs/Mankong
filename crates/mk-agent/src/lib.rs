@@ -444,3 +444,218 @@ impl Model for OpenAiModel {
         })
     }
 }
+
+/// Anthropic Messages API model (Anthropic or compatible gateways).
+pub struct AnthropicModel {
+    client: reqwest::Client,
+    api_key: String,
+    base_url: String,
+    model: String,
+    max_tokens: u32,
+}
+
+impl AnthropicModel {
+    pub fn from_env() -> Result<Self, AgentError> {
+        let api_key = env::var("ANTHROPIC_API_KEY")
+            .map_err(|_| AgentError::Config("ANTHROPIC_API_KEY is not set".to_string()))?;
+        let base_url = env::var("ANTHROPIC_BASE_URL")
+            .unwrap_or_else(|_| "https://api.anthropic.com/v1".to_string());
+        let model =
+            env::var("ANTHROPIC_MODEL").unwrap_or_else(|_| "claude-3-5-sonnet-latest".to_string());
+        let max_tokens = env::var("ANTHROPIC_MAX_TOKENS")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(4096);
+
+        Ok(Self {
+            client: reqwest::Client::new(),
+            api_key,
+            base_url: base_url.trim_end_matches('/').to_string(),
+            model,
+            max_tokens,
+        })
+    }
+
+    fn to_anthropic_messages(messages: &[Message]) -> (Option<String>, Vec<Value>) {
+        let mut system = String::new();
+        let mut output: Vec<Value> = Vec::new();
+
+        for message in messages {
+            match message.role.as_str() {
+                "system" => {
+                    if let Some(content) = message.content.as_ref() {
+                        if !system.is_empty() {
+                            system.push_str("\n\n");
+                        }
+                        system.push_str(content);
+                    }
+                }
+                "user" => {
+                    output.push(json!({
+                        "role": "user",
+                        "content": [{ "type": "text", "text": message.content.clone().unwrap_or_default() }]
+                    }));
+                }
+                "assistant" => {
+                    let mut blocks = Vec::new();
+                    if let Some(content) = message.content.as_ref() {
+                        if !content.is_empty() {
+                            blocks.push(json!({ "type": "text", "text": content }));
+                        }
+                    }
+                    for call in &message.tool_calls {
+                        blocks.push(json!({
+                            "type": "tool_use",
+                            "id": call.id,
+                            "name": call.name,
+                            "input": call.arguments,
+                        }));
+                    }
+                    output.push(json!({ "role": "assistant", "content": blocks }));
+                }
+                "tool" => {
+                    let block = json!({
+                        "type": "tool_result",
+                        "tool_use_id": message.tool_call_id.clone().unwrap_or_default(),
+                        "content": message.content.clone().unwrap_or_default(),
+                    });
+
+                    // Merge consecutive tool results into one user message.
+                    if let Some(last) = output.last_mut() {
+                        if last.get("role").and_then(Value::as_str) == Some("user")
+                            && last
+                                .get("content")
+                                .and_then(Value::as_array)
+                                .and_then(|blocks| blocks.first())
+                                .and_then(|block| block.get("type"))
+                                .and_then(Value::as_str)
+                                == Some("tool_result")
+                        {
+                            if let Some(blocks) =
+                                last.get_mut("content").and_then(Value::as_array_mut)
+                            {
+                                blocks.push(block);
+                            }
+                            continue;
+                        }
+                    }
+
+                    output.push(json!({
+                        "role": "user",
+                        "content": [block]
+                    }));
+                }
+                _ => {}
+            }
+        }
+
+        let system = if system.is_empty() {
+            None
+        } else {
+            Some(system)
+        };
+        (system, output)
+    }
+
+    fn to_anthropic_tools(tools: &[ToolSpec]) -> Vec<Value> {
+        tools
+            .iter()
+            .map(|tool| {
+                json!({
+                    "name": tool.name,
+                    "description": tool.description,
+                    "input_schema": tool.parameters,
+                })
+            })
+            .collect()
+    }
+}
+
+#[async_trait]
+impl Model for AnthropicModel {
+    async fn next(
+        &mut self,
+        messages: &[Message],
+        tools: &[ToolSpec],
+    ) -> Result<ModelStep, AgentError> {
+        let (system, messages) = Self::to_anthropic_messages(messages);
+        let mut body = json!({
+            "model": self.model,
+            "max_tokens": self.max_tokens,
+            "messages": messages,
+            "tools": Self::to_anthropic_tools(tools),
+        });
+        if let Some(system) = system {
+            body["system"] = json!(system);
+        }
+
+        let response = self
+            .client
+            .post(format!("{}/messages", self.base_url))
+            .header("x-api-key", &self.api_key)
+            .header("anthropic-version", "2023-06-01")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|error| AgentError::Model(error.to_string()))?;
+
+        let status = response.status();
+        let text = response
+            .text()
+            .await
+            .map_err(|error| AgentError::Model(error.to_string()))?;
+
+        if !status.is_success() {
+            return Err(AgentError::Model(format!("HTTP {status}: {text}")));
+        }
+
+        let value: Value = serde_json::from_str(&text)
+            .map_err(|error| AgentError::Model(format!("decode response: {error}")))?;
+
+        let mut content = String::new();
+        let mut tool_calls = Vec::new();
+
+        if let Some(blocks) = value.get("content").and_then(Value::as_array) {
+            for block in blocks {
+                match block.get("type").and_then(Value::as_str) {
+                    Some("text") => {
+                        if let Some(text) = block.get("text").and_then(Value::as_str) {
+                            if !content.is_empty() {
+                                content.push('\n');
+                            }
+                            content.push_str(text);
+                        }
+                    }
+                    Some("tool_use") => {
+                        let id = block
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string();
+                        let name = block
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string();
+                        let arguments = block.get("input").cloned().unwrap_or(Value::Null);
+                        tool_calls.push(ToolCall {
+                            id,
+                            name,
+                            arguments,
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        Ok(ModelStep {
+            content: if content.is_empty() {
+                None
+            } else {
+                Some(content)
+            },
+            tool_calls,
+        })
+    }
+}
