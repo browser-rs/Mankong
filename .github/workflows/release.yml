@@ -27,6 +27,9 @@ jobs:
           - os: windows-2022
             name: Windows x64
             artifact: mankong-windows-x64
+          - os: windows-11-arm
+            name: Windows arm64
+            artifact: mankong-windows-arm64
           - os: ubuntu-24.04
             name: Linux x64
             artifact: mankong-linux-x64

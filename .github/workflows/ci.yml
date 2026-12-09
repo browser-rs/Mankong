@@ -47,6 +47,8 @@ jobs:
             name: macOS 26 arm64
           - os: windows-2022
             name: Windows x64
+          - os: windows-11-arm
+            name: Windows arm64
           - os: ubuntu-22.04
             name: Linux x64 (22.04)
           - os: ubuntu-24.04

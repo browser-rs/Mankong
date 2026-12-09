@@ -7,7 +7,7 @@ rust-version.workspace = true
 description = "CEF browser host and CDP session for Mankong"
 
 [dependencies]
-cef = "156"
+cef = { version = "156", default-features = false }
 mk-page = { path = "../mk-page" }
 mk-proto = { path = "../mk-proto" }
 serde.workspace = true
