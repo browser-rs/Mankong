@@ -298,6 +298,7 @@ Phase 0 的 chrome 层已经从 data URL 占位页换成真实 React UI：
 UI 设计（2026-12 刷新）：
 
 - chrome 高度从 88px 提升到 **112px**；
+- macOS 隐藏原生标题栏文字，只保留 traffic lights，标题由 active tab 承担；
 - 浮动标签：域名首字母 favicon、加载 spinner、active 阴影、横向滚动、悬停/当前标签显示 ×；
 - SVG 导航按钮、胶囊地址栏（https 锁图标、在线加载指示）、右侧 Agent 胶囊按钮；
 - 底部 2px 不确定进度条；

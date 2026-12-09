@@ -644,6 +644,14 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
             .with_title("Mankong")
             .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 800.0));
 
+        // The tab strip carries the document title; avoid duplicating it in
+        // the native macOS title bar.
+        #[cfg(target_os = "macos")]
+        let attributes = {
+            use winit::platform::macos::WindowAttributesExtMacOS;
+            attributes.with_title_hidden(true)
+        };
+
         let window = event_loop
             .create_window(attributes)
             .expect("failed to create winit window");
