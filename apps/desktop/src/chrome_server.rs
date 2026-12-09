@@ -62,6 +62,11 @@ impl ChromeBridge {
     pub fn approvals(&self) -> Arc<ApprovalBroker> {
         Arc::clone(&self.approvals)
     }
+
+    /// Deny any pending approval, used when the user stops the run.
+    pub fn deny_all_approvals(&self) {
+        self.approvals.deny_all();
+    }
 }
 
 /// Pending user decisions for side-effecting agent tools.
@@ -121,6 +126,21 @@ impl ApprovalBroker {
 
     fn resolve(&self, id: &str, allow: bool) -> bool {
         self.finish(id, allow)
+    }
+
+    /// Fail closed for every outstanding request, e.g. on cancel.
+    pub fn deny_all(&self) {
+        let ids: Vec<String> = self
+            .inner
+            .lock()
+            .expect("approval state poisoned")
+            .pending
+            .keys()
+            .cloned()
+            .collect();
+        for id in ids {
+            self.finish(&id, false);
+        }
     }
 
     fn finish(&self, id: &str, allow: bool) -> bool {
@@ -339,5 +359,20 @@ mod tests {
         let (tx, _rx) = broadcast::channel(8);
         let broker = ApprovalBroker::new(tx);
         assert!(!broker.resolve("missing", true));
+    }
+
+    #[tokio::test]
+    async fn deny_all_fails_pending_requests() {
+        let (tx, mut rx) = broadcast::channel(8);
+        let broker = Arc::new(ApprovalBroker::new(tx));
+
+        let pending = {
+            let broker = Arc::clone(&broker);
+            tokio::spawn(async move { broker.request("click", &json!({ "ref": "mk-1" })).await })
+        };
+
+        let _ = rx.recv().await.expect("approval request");
+        broker.deny_all();
+        assert!(!pending.await.expect("join"));
     }
 }

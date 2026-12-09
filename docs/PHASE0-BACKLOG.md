@@ -19,8 +19,8 @@
 | 最小 Agent loop | ✅ macOS | scripted 2 步；OpenAI/Anthropic 真实模型 3 步 |
 | React chrome UI | ✅ macOS | 标签/地址栏/双向状态桥 |
 | Agent 面板 | ✅ macOS | 右侧 CEF + 流式事件/工具卡 |
-| 审批 | ✅ macOS | 副作用工具 Allow/Deny；超时 fail closed |
-| 取消/历史 | ⬜ | 下一步 |
+| 审批/取消 | ✅ macOS | 副作用工具 Allow/Deny；停止拒绝挂起审批 |
+| 会话历史 | ⬜ | 下一步 |
 | 跨平台编译 + CI | ✅ CI | macOS 26 arm64、Windows x64、Linux x64/arm64 |
 | Release CI | ✅ CI | v* tag → macOS/Windows/Linux 包 |
 | Windows/Linux runtime | ⬜ | 仅 CI 编译，未实际运行 |

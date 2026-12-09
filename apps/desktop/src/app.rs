@@ -54,6 +54,7 @@ pub struct DesktopApp {
     chrome_bridge: Option<crate::chrome_server::ChromeBridge>,
     agent_open: bool,
     agent_running: bool,
+    agent_cancel: Option<mk_agent::CancelToken>,
     autoswitch_started: bool,
     #[cfg(target_os = "macos")]
     pump_timer: Option<core_foundation::runloop::CFRunLoopTimer>,
@@ -91,6 +92,7 @@ impl DesktopApp {
             chrome_bridge,
             agent_open: false,
             agent_running: false,
+            agent_cancel: None,
             autoswitch_started: false,
             #[cfg(target_os = "macos")]
             pump_timer: None,
@@ -910,36 +912,47 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
                         let proxy = self.proxy.clone();
                         let task = task.to_string();
 
+                        let (event_tx, mut event_rx) = tokio::sync::mpsc::unbounded_channel();
+                        if let Some(forward) = bridge.clone() {
+                            self.runtime.spawn(async move {
+                                while let Some(event) = event_rx.recv().await {
+                                    forward.publish(json!({
+                                        "type": "agent.event",
+                                        "event": event,
+                                    }));
+                                }
+                            });
+                        }
+
+                        let mut agent = mk_agent::Agent::with_events(model, context, 24, event_tx);
+                        self.agent_cancel = Some(agent.cancel_token());
+
                         self.runtime.spawn(async move {
-                            let (event_tx, mut event_rx) = tokio::sync::mpsc::unbounded_channel();
-                            let forward_bridge = bridge.clone();
-                            if let Some(bridge) = forward_bridge {
-                                tokio::spawn(async move {
-                                    while let Some(event) = event_rx.recv().await {
+                            if let Err(error) = agent.run(&task).await {
+                                if !matches!(error, mk_agent::AgentError::Cancelled) {
+                                    tracing::warn!(%error, "agent panel run failed");
+                                    if let Some(bridge) = bridge.as_ref() {
                                         bridge.publish(json!({
                                             "type": "agent.event",
-                                            "event": event,
+                                            "event": {
+                                                "kind": "error",
+                                                "message": error.to_string(),
+                                            }
                                         }));
                                     }
-                                });
-                            }
-
-                            let mut agent =
-                                mk_agent::Agent::with_events(model, context, 24, event_tx);
-                            if let Err(error) = agent.run(&task).await {
-                                tracing::warn!(%error, "agent panel run failed");
-                                if let Some(bridge) = bridge.as_ref() {
-                                    bridge.publish(json!({
-                                        "type": "agent.event",
-                                        "event": {
-                                            "kind": "error",
-                                            "message": error.to_string(),
-                                        }
-                                    }));
                                 }
                             }
                             let _ = proxy.send_event(UserEvent::AgentFinished);
                         });
+                    }
+                    "agent.cancel" => {
+                        if let Some(cancel) = self.agent_cancel.as_ref() {
+                            cancel.cancel();
+                            if let Some(bridge) = self.chrome_bridge.as_ref() {
+                                bridge.deny_all_approvals();
+                            }
+                            tracing::info!("agent cancel requested");
+                        }
                     }
                     other => tracing::debug!(other, "unknown chrome command"),
                 }
@@ -951,6 +964,7 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
             }
             UserEvent::AgentFinished => {
                 self.agent_running = false;
+                self.agent_cancel = None;
                 self.publish_chrome_state();
             }
             UserEvent::RunAgent => {

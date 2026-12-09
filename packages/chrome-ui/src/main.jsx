@@ -214,6 +214,8 @@ function AgentEventView({ event }) {
       );
     case "finished":
       return <div className="msg finished">{event.summary}</div>;
+    case "cancelled":
+      return <div className="msg error">Stopped.</div>;
     case "error":
       return <div className="msg error">{event.message}</div>;
     default:
@@ -316,8 +318,12 @@ function AgentPanel() {
           placeholder="Ask the agent…"
           rows={3}
         />
-        <button onClick={submit} disabled={running || !task.trim()}>
-          {running ? "Working" : "Send"}
+        <button
+          className={running ? "stop" : ""}
+          onClick={running ? () => send({ type: "agent.cancel" }) : submit}
+          disabled={!running && !task.trim()}
+        >
+          {running ? "Stop" : "Send"}
         </button>
       </div>
     </div>

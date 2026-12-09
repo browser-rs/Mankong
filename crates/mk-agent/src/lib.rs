@@ -4,6 +4,8 @@
 //! tests/smoke, `OpenAiModel` talks to any OpenAI-compatible chat endpoint.
 
 use std::env;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use mk_tools::{ToolCall as ToolInvocation, ToolContext, ToolResult, ToolSpec};
@@ -19,6 +21,26 @@ pub enum AgentError {
     MaxSteps,
     #[error("missing configuration: {0}")]
     Config(String),
+    #[error("cancelled")]
+    Cancelled,
+}
+
+/// Shared cooperative cancellation flag for one agent run.
+#[derive(Clone, Default)]
+pub struct CancelToken(Arc<AtomicBool>);
+
+impl CancelToken {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -122,6 +144,7 @@ pub enum AgentEvent {
     Finished {
         summary: String,
     },
+    Cancelled,
     Error {
         message: String,
     },
@@ -132,6 +155,7 @@ pub struct Agent {
     context: ToolContext,
     max_steps: usize,
     events: Option<mpsc::UnboundedSender<AgentEvent>>,
+    cancel: CancelToken,
 }
 
 impl Agent {
@@ -141,6 +165,7 @@ impl Agent {
             context,
             max_steps,
             events: None,
+            cancel: CancelToken::new(),
         }
     }
 
@@ -155,7 +180,17 @@ impl Agent {
             context,
             max_steps,
             events: Some(events),
+            cancel: CancelToken::new(),
         }
+    }
+
+    pub fn cancel_token(&self) -> CancelToken {
+        self.cancel.clone()
+    }
+
+    fn cancelled(&mut self) -> Result<AgentOutcome, AgentError> {
+        self.emit(AgentEvent::Cancelled);
+        Err(AgentError::Cancelled)
     }
 
     fn emit(&self, event: AgentEvent) {
@@ -173,7 +208,15 @@ impl Agent {
         let mut steps = Vec::new();
 
         for _ in 0..self.max_steps {
+            if self.cancel.is_cancelled() {
+                return self.cancelled();
+            }
+
             let step = self.model.next(&messages, &tools).await?;
+
+            if self.cancel.is_cancelled() {
+                return self.cancelled();
+            }
 
             if let Some(content) = step.content.as_ref() {
                 tracing::info!(%content, "agent");
@@ -198,6 +241,10 @@ impl Agent {
             ));
 
             for call in step.tool_calls {
+                if self.cancel.is_cancelled() {
+                    return self.cancelled();
+                }
+
                 if call.name == "finish" {
                     let summary = call
                         .arguments
@@ -254,6 +301,10 @@ impl Agent {
                     arguments: call.arguments,
                     result,
                 });
+
+                if self.cancel.is_cancelled() {
+                    return self.cancelled();
+                }
             }
         }
 
@@ -727,5 +778,19 @@ impl Model for AnthropicModel {
             },
             tool_calls,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancel_token_is_shared() {
+        let token = CancelToken::new();
+        let clone = token.clone();
+        assert!(!clone.is_cancelled());
+        clone.cancel();
+        assert!(token.is_cancelled());
     }
 }

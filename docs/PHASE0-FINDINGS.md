@@ -330,7 +330,7 @@ Phase 0 的 Agent 面板做成了**右侧独立 CEF browser**，不是覆盖在�
 限制：
 
 - 审批卡已实现：`click`/`type_text`/`fill`/`select`/`hover`/`scroll`/`press_key`/`navigate` 执行前会在面板弹出 Allow/Deny；120s 无响应按拒绝处理（fail closed）；
-- 还没有停止/取消按钮；
+- 停止按钮已实现：取消会拒绝正在等待的审批，并在下一次模型/工具步骤前退出；
 - 工具结果只做 320 字符截断展示；
 - 面板没有历史会话恢复；
 - Agent 仍固定操作 active tab，没有多标签 crew。
@@ -423,8 +423,8 @@ MANKONG_AUTOSWITCH_MS=3000 RUST_LOG=info target/bundle/mankong-desktop.app/Conte
 | 最小 Agent loop | ✅ macOS | scripted 2 步；真实 Qwen3.8 3 步 |
 | React chrome UI | ✅ macOS（v0） | 标签/地址栏/Agent 入口 + WS 双向桥 |
 | Agent 面板 | ✅ macOS（v0） | 右侧 CEF 面板，流式事件/工具卡 |
-| 审批 | ✅ macOS | 副作用工具执行前 Allow/Deny；超时拒绝 |
-| 取消 / 历史 | ⬜ | 下一步 |
+| 审批 / 取消 | ✅ macOS | 副作用工具 Allow/Deny；停止按钮拒绝挂起审批 |
+| 会话历史 | ⬜ | 下一步 |
 | IME 组合输入 | 待人工 | 地址栏/内容 input 已具备；自动化不可靠 |
 | HTTPS 首次连接失败 | 观察 | `ERR_CONNECTION_CLOSED` 后重试成功；需排查代理/网络/证书路径 |
 | 总内存 ~830MB | 观察 | 3 个 browser；后续做标签丢弃/进程计数 |

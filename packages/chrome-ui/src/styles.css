@@ -371,3 +371,13 @@ html.agent-view #root {
   opacity: 0.45;
   cursor: default;
 }
+
+.agent-input button.stop {
+  border-color: #5a2e33;
+  background: #301f21;
+  color: #ffb4b4;
+}
+
+.agent-input button.stop:hover {
+  background: #3d282b;
+}
