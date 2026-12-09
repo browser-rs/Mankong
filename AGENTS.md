@@ -64,6 +64,10 @@ MANKONG_MODEL=scripted RUST_LOG=info \
 # Tab auto-switch
 MANKONG_AUTOSWITCH_MS=3000 RUST_LOG=info \
   target/bundle/mankong-desktop.app/Contents/MacOS/mankong-desktop
+
+# Open the Agent panel at startup
+MANKONG_AGENT_OPEN=1 RUST_LOG=info \
+  target/bundle/mankong-desktop.app/Contents/MacOS/mankong-desktop
 ```
 
 Real models use env only (never commit keys):
@@ -90,7 +94,7 @@ packages/chrome-ui  React chrome + right-side Agent panel (?view=agent)
 
 - Chrome UI is served over `127.0.0.1` HTTP + WebSocket with a random port and UUID token. `mankong://` + CEF Message Router is **not** implemented yet.
 - Agent panel is a separate right-side CEF browser (360 DIP), not an overlay. Opening it shrinks content width.
-- Rust→UI state: `active`, `tabs`, `url`, `loading`, `agent`, `agent_running`, `agent_events`. UI→Rust: `tab.select`, `navigate`, `command`, `agent.toggle`, `agent.ask`, `agent.cancel`, `approval.resolve`, `state.request`.
+- Rust→UI state: `active`, `tabs`, `url`, `loading`, `agent`, `agent_running`, `agent_events`. UI→Rust: `tab.select`, `tab.new`, `tab.close`, `navigate`, `command`, `agent.toggle`, `agent.ask`, `agent.cancel`, `approval.resolve`, `state.request`.
 - Agent events: `assistant` / `user` / `tool_call` / `tool_result` / `finished` / `cancelled` / `error`. Side-effecting tools go through `mk_tools::ApprovalGate`; the panel answers `approval.resolve`.
 
 ## Cross-platform + CI
@@ -103,7 +107,7 @@ packages/chrome-ui  React chrome + right-side Agent panel (?view=agent)
 - Linux release bundling needs `libcef.so` on `LD_LIBRARY_PATH`; the release workflow resolves it from `CEF_PATH`.
 - CI is `.github/workflows/ci.yml`: macOS 26 arm64, Windows x64/arm64, Ubuntu 22.04/24.04 x64 + 24.04 arm64. CEF is cached in `.cef` through `CEF_PATH`; first run downloads ~1 GB per platform.
 - CI's quality job rebuilds `packages/chrome-ui` and fails if committed `dist/` is stale. Always rerun `bun run build` after UI edits.
-- Release is `.github/workflows/release.yml` on `v*` tags / manual dispatch: builds `--release` bundles for macOS arm64, Windows x64/arm64, Linux x64/arm64 and attaches them to the GitHub Release. Artifacts are unsigned; signing/notarization is still pending.
+- Release is `.github/workflows/release.yml` on `v*` tags / manual dispatch: builds `--release` bundles for macOS arm64, Windows x64/arm64, Linux x64/arm64 and attaches them to the GitHub Release. macOS bundles are ad-hoc signed by `mankong-bundle`; Developer ID signing/notarization is still pending. Windows/Linux artifacts are unsigned.
 
 ## CEF + winit non-negotiables
 

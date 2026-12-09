@@ -13,7 +13,7 @@
 
 ## 当前状态
 
-**A1/A2/A4/A5 + C1/C2/C3 + 最小 Agent loop + React chrome UI + Agent 面板 已在 macOS arm64 通过首轮验收**：winit 窗口 + React chrome（标签/地址栏/Agent 入口 + 双向状态桥）+ 右侧 Agent 面板 + 两个 content browser + external pump；窗口 resize；标签切换；CDP session；稳定 ref + epoch 的结构化观测；AX 融合；观测缓存；真实点击 + before/after 核验；导航后旧 ref 返回 `StaleRef`；`mk-tools` + `mk-agent` 跑通 scripted 和真实 Qwen3.8-Flash-Next（OpenAI / Anthropic 两条适配器）任务；Agent 面板显示流式消息/工具卡。Agent 副作用工具执行前需要 Allow/Deny 审批，面板支持 Stop 与内存会话历史恢复。空闲 CPU 约 4.2%（主进程）/ 4.7%（含 helper），主进程 RSS 约 190MB，bundle 约 339MB。IME 组合输入仍需人工验证。
+**A1/A2/A4/A5 + C1/C2/C3 + 最小 Agent loop + React chrome UI + Agent 面板 已在 macOS arm64 通过首轮验收**：winit 窗口 + React chrome（标签/地址栏/Agent 入口 + 双向状态桥）+ 右侧 Agent 面板 + 两个 content browser + external pump；窗口 resize；标签切换；CDP session；稳定 ref + epoch 的结构化观测；AX 融合；观测缓存；真实点击 + before/after 核验；导航后旧 ref 返回 `StaleRef`；`mk-tools` + `mk-agent` 跑通 scripted 和真实 Qwen3.8-Flash-Next（OpenAI / Anthropic 两条适配器）任务；Agent 面板显示流式消息/工具卡。Agent 副作用工具执行前需要 Allow/Deny 审批，面板支持 Stop 与内存会话历史恢复。chrome UI 已刷新为浮动标签、SVG 工具栏、胶囊地址栏、Agent 胶囊按钮与新建标签启动页；标签可新建/关闭。空闲 CPU 约 4.2%（主进程）/ 4.7%（含 helper），主进程 RSS 约 190MB，bundle 约 339MB。IME 组合输入仍需人工验证。
 
 已搭好最小工作区：
 
@@ -101,7 +101,7 @@ CEF 在 macOS 上需要 `.app` bundle 和 helper app；直接 `cargo run -p mank
 - `mankong-bundle` 会按平台分发：macOS 生成 `.app`+helper，Windows/Linux 把 CEF runtime 放到目标目录旁。
 - Windows CEF sandbox/bootstrap（Gate B）尚未实现，不要把 Windows 构建当作生产安全版本。
 - CI：`.github/workflows/ci.yml`，覆盖 macOS 26 arm64、Windows x64/arm64、Ubuntu 22.04/24.04 x64 + 24.04 arm64；CEF 二进制缓存在 `.cef`。
-- Release：`.github/workflows/release.yml`，push `v*` tag 或手动触发，产出 macOS arm64 / Windows x64/arm64 / Linux x64/arm64 的 release 包并上传 GitHub Release；目前未签名/未公证。
+- Release：`.github/workflows/release.yml`，push `v*` tag 或手动触发，产出 macOS arm64 / Windows x64/arm64 / Linux x64/arm64 的 release 包并上传 GitHub Release；macOS 产物为 ad-hoc 签名，Windows/Linux 未签名，仍未做 Developer ID/公证。
 - CI 会重新构建 `packages/chrome-ui` 并检查 `dist/` 是否最新；改 UI 后必须重新 `bun run build`。
 
 ## Release 打包
@@ -110,7 +110,7 @@ CEF 在 macOS 上需要 `.app` bundle 和 helper app；直接 `cargo run -p mank
 cargo run --release --bin mankong-bundle -- --release mankong-desktop target/bundle
 ```
 
-macOS 生成 `target/bundle/mankong-desktop.app`，并把 `LSMinimumSystemVersion` 设为 26.0；Windows/Linux 生成带 CEF runtime 的目录。CI 在 `v*` tag 上会自动构建并上传 release 包。
+macOS 生成 `target/bundle/mankong-desktop.app`，把 `LSMinimumSystemVersion` 设为 26.0，并在打包后做 ad-hoc 重新签名；Windows/Linux 生成带 CEF runtime 的目录。CI 在 `v*` tag 上会自动构建并上传 release 包。
 
 ## 运行 Agent smoke
 

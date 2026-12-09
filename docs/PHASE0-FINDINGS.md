@@ -284,25 +284,37 @@ Phase 0 的 chrome 层已经从 data URL 占位页换成真实 React UI：
 - chrome browser 加载 `http://127.0.0.1:<port>/?token=...`；
 - UI 通过 WebSocket 发送命令：
   - `tab.select { index }` → 切换 content browser；
+  - `tab.new` → 新建 content browser（Cmd/Ctrl+T）；新标签加载内置启动页；
+  - `tab.close { index }` → 关闭标签（悬停/当前标签的 ×，Cmd/Ctrl+W）；至少保留一个标签；
   - `navigate { url }` → 当前标签 `Page.navigate`；
   - `command { name: back|forward|reload }` → 当前标签历史/刷新；
   - `agent.toggle { open }` → 记录状态并回推；
+  - `agent.cancel` / `approval.resolve` → 见 2.15；
   - `state.request` → 请求当前状态。
 - Rust 通过同一个 WebSocket 回推：
-  - `{ type: "state", active, url, tabs: [{index,title,url,loading}], agent }`；
-  - 在 title/address/loading 变化、标签切换、Agent 开关时触发。
+  - `{ type: "state", active, url, tabs: [{index,title,url,loading}], agent, agent_running, agent_events }`；
+  - 在 title/address/loading 变化、标签切换、Agent 开关/执行时触发。
+
+UI 设计（2026-12 刷新）：
+
+- chrome 高度从 88px 提升到 **112px**；
+- 浮动标签：域名首字母 favicon、加载 spinner、active 阴影、横向滚动、悬停/当前标签显示 ×；
+- SVG 导航按钮、胶囊地址栏（https 锁图标、在线加载指示）、右侧 Agent 胶囊按钮；
+- 底部 2px 不确定进度条；
+- Cmd/Ctrl+L 聚焦地址栏，Cmd/Ctrl+R 刷新，Cmd/Ctrl+T 新建标签，Cmd/Ctrl+W 关闭当前标签（仅 chrome UI 聚焦时）。
 
 实测：
 
-- UI 正常渲染：标签栏（Example Domain / Tab B / +）、地址栏、Agent 按钮、`bridge` 连接状态；
+- UI 正常渲染：标签栏（Example Domain / Tab B / +）、地址栏、Agent 按钮、bridge 连接点；
 - 通过 WS 发送 `tab.select index=1`：内容切到 Tab B，UI 同时把 Tab B 高亮、地址栏清空（data URL 不显示）、窗口标题变为 Tab B；
-- chrome UI 与内容 browser 分层正常（88px chrome + 下方 content）。
+- `Cmd+T` 新建标签，标题为 `New Tab`，内容为内置启动页；通过 WS 发送 `tab.close index=2` 关闭后 active 正确回退且无崩溃；
+- chrome UI 与内容 browser 分层正常（112px chrome + 下方 content）。
 
 安全/边界：
 
 - 目前只绑 `127.0.0.1`，随机端口 + token；这是 Phase 0 开发路径；
 - 生产化仍建议改成 `mankong://ui` + CEF Message Router，避免本地 HTTP 端口；
-- Agent 面板还没有真正展开，只保留了入口、状态和命令。
+- Agent 面板见 2.15。
 
 ### 2.15 Agent 面板
 
@@ -356,12 +368,12 @@ Phase 0 的 Agent 面板做成了**右侧独立 CEF browser**，不是覆盖在�
   - build 矩阵：macOS 26 arm64、Windows x64/arm64、Ubuntu 22.04/24.04 x64 + 24.04 arm64；
   - CEF 缓存在 `.cef`（`CEF_PATH`），首次约 1GB/平台；
   - Clippy + 非 CEF 单测 + `cargo build -p mankong-desktop --bins`。
-- Release：`.github/workflows/release.yml`，`v*` tag / 手动触发；产出 macOS arm64、Windows x64/arm64、Linux x64/arm64 的 release 包并上传 GitHub Release。未签名/未公证。
+- Release：`.github/workflows/release.yml`，`v*` tag / 手动触发；产出 macOS arm64、Windows x64/arm64、Linux x64/arm64 的 release 包并上传 GitHub Release。macOS 为 ad-hoc 签名，Windows/Linux 未签名；未做 Developer ID/公证。
 - macOS 最低版本 **26.0**：`.cargo/config.toml` 设置 `MACOSX_DEPLOYMENT_TARGET=26.0`，`mankong-bundle` 会把 `Info.plist` 的 `LSMinimumSystemVersion` 改成 26.0。
 - **状态**：Windows/Linux 目前只保证 CI 编译；尚未 runtime 验证。Windows CEF sandbox/bootstrap（Gate B）仍未实现。
 - Linux 只支持 X11/XWayland；Wayland 窗口化会 panic；x64 与 arm64 都已在 CI 矩阵中。
 - CI 实测（run 48313952626）：macOS 26 arm64、Windows x64/arm64、Linux 22.04/24.04 x64、Linux 24.04 arm64 全部通过。
-- Release 实测（run 48313989476）：macOS arm64、Windows x64/arm64、Linux x64/arm64 五个 release 包全部构建成功；未签名/未公证。
+- Release 实测（run 48313989476）：macOS arm64、Windows x64/arm64、Linux x64/arm64 五个 release 包全部构建成功；macOS 为 ad-hoc 签名，未 Developer ID/公证。
 - macOS arm64 runner 偶发容量不足（`job was not acquired`），重试即可；Linux arm64 release bundler 需要把 `libcef.so` 放进 `LD_LIBRARY_PATH`，workflow 已处理。
 
 ---

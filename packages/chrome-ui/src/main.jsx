@@ -17,6 +17,111 @@ function displayUrl(url) {
   return url;
 }
 
+function normalizeUrl(value) {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return value;
+  return `https://${value}`;
+}
+
+function hostOf(url) {
+  if (!url) return "";
+  try {
+    const { protocol, hostname } = new URL(url);
+    if (protocol === "data:" || protocol === "about:") return "";
+    return hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+const FAVICON_COLORS = [
+  "#e06c75",
+  "#e0a33a",
+  "#57b06a",
+  "#4a9fd8",
+  "#7c8cff",
+  "#c47ad8",
+];
+
+function faviconColor(text) {
+  let hash = 0;
+  for (const char of text) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return FAVICON_COLORS[hash % FAVICON_COLORS.length];
+}
+
+const ICONS = {
+  back: <path d="M10 3.5 5.5 8 10 12.5M5.8 8h7" />,
+  forward: <path d="M6 3.5 10.5 8 6 12.5M10.2 8h-7" />,
+  reload: (
+    <>
+      <path d="M13 8a5 5 0 1 1-1.5-3.6" />
+      <path d="M13 3.5V8H8.5" />
+    </>
+  ),
+  lock: (
+    <>
+      <rect x="4" y="7.5" width="8" height="5.5" rx="1.4" />
+      <path d="M6 7.5V6a2 2 0 0 1 4 0v1.5" />
+    </>
+  ),
+  globe: (
+    <>
+      <circle cx="8" cy="8" r="5" />
+      <path d="M3 8h10" />
+      <ellipse cx="8" cy="8" rx="2.3" ry="5" />
+    </>
+  ),
+  sparkle: (
+    <>
+      <path d="M7.2 2.8 8.3 5.7 11.2 6.8 8.3 7.9 7.2 10.8 6.1 7.9 3.2 6.8 6.1 5.7z" />
+      <path d="M12 10.5l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z" />
+    </>
+  ),
+  plus: <path d="M8 3.5v9M3.5 8h9" />,
+  close: <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />,
+  page: (
+    <>
+      <path d="M4.5 2.8h4.4L12 5.9v7.3a1 1 0 0 1-1 1H4.5a1 1 0 0 1-1-1V3.8a1 1 0 0 1 1-1z" />
+      <path d="M8.8 2.8v3.2H12" />
+    </>
+  ),
+};
+
+function Icon({ name, size = 16 }) {
+  return (
+    <svg
+      className="icon-svg"
+      viewBox="0 0 16 16"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {ICONS[name]}
+    </svg>
+  );
+}
+
+function TabIcon({ tab }) {
+  if (tab.loading) return <span className="spinner" />;
+  const host = hostOf(tab.url);
+  if (!host) {
+    return (
+      <span className="favicon generic">
+        <Icon name="page" size={11} />
+      </span>
+    );
+  }
+  return (
+    <span className="favicon" style={{ background: faviconColor(host) }}>
+      {host[0].toUpperCase()}
+    </span>
+  );
+}
+
 function mergeEvents(previous, incoming) {
   if (!Array.isArray(incoming) || incoming.length === 0) return previous;
   const bySeq = new Map();
@@ -120,17 +225,45 @@ function Chrome() {
   const [url, setUrl] = useState("https://example.com/");
   const [editing, setEditing] = useState(false);
   const [agentLocal, setAgentLocal] = useState(false);
+  const addressRef = useRef(null);
   const { connected, send, state } = useBridge();
 
   const tabs = state?.tabs?.length ? state.tabs : FALLBACK_TABS;
   const active = state?.active ?? activeLocal;
   const agent = state?.agent ?? agentLocal;
+  const loading = tabs.some((tab) => tab.loading);
+  const activeUrl = state?.url ?? tabs[activeLocal]?.url ?? "";
+  const secure = String(activeUrl).startsWith("https://");
 
   useEffect(() => {
     if (!editing && state) {
       setUrl(displayUrl(state.url));
     }
   }, [editing, state]);
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      const mod = event.metaKey || event.ctrlKey;
+      if (!mod) return;
+      const key = event.key.toLowerCase();
+      if (key === "l") {
+        event.preventDefault();
+        addressRef.current?.focus();
+        addressRef.current?.select();
+      } else if (key === "r") {
+        event.preventDefault();
+        send({ type: "command", name: "reload" });
+      } else if (key === "t") {
+        event.preventDefault();
+        send({ type: "tab.new" });
+      } else if (key === "w") {
+        event.preventDefault();
+        send({ type: "tab.close", index: active });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [active]);
 
   const selectTab = (index) => {
     setActiveLocal(index);
@@ -139,81 +272,133 @@ function Chrome() {
 
   const navigate = () => {
     const value = url.trim();
-    if (value) send({ type: "navigate", url: value });
+    if (value) send({ type: "navigate", url: normalizeUrl(value) });
+  };
+
+  const toggleAgent = () => {
+    const next = !agent;
+    setAgentLocal(next);
+    send({ type: "agent.toggle", open: next });
   };
 
   return (
     <div className="chrome">
-      <div className="tabs">
-        <div className="tabs-left">
-          {tabs.map((tab, index) => (
-            <button
-              key={tab.index ?? index}
-              className={`tab ${active === (tab.index ?? index) ? "active" : ""}`}
-              onClick={() => selectTab(tab.index ?? index)}
-              title={tab.url || tab.title}
-            >
-              <span className={`dot ${tab.loading ? "loading" : ""}`} />
-              {tab.title || `Tab ${index + 1}`}
-            </button>
-          ))}
-          <button className="tab ghost" title="New tab">
-            +
-          </button>
+      <div className="tabbar">
+        <div className="tab-scroll" role="tablist" aria-label="Tabs">
+          {tabs.map((tab, index) => {
+            const tabIndex = tab.index ?? index;
+            const selected = active === tabIndex;
+            const title = tab.title || "New Tab";
+            return (
+              <div key={tabIndex} className={`tab ${selected ? "active" : ""}`}>
+                <button
+                  role="tab"
+                  aria-selected={selected}
+                  className="tab-main"
+                  onClick={() => selectTab(tabIndex)}
+                  title={tab.url || title}
+                >
+                  <TabIcon tab={tab} />
+                  <span className="tab-title">{title}</span>
+                </button>
+                {tabs.length > 1 ? (
+                  <button
+                    className="tab-close"
+                    aria-label={`Close ${title}`}
+                    title="Close tab (⌘W)"
+                    onClick={() => send({ type: "tab.close", index: tabIndex })}
+                  >
+                    <Icon name="close" size={11} />
+                  </button>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
-        <div className={`status ${connected ? "on" : "off"}`}>
-          {connected ? "bridge" : "offline"}
-        </div>
+        <button
+          className="nav-icon new-tab"
+          title="New tab (⌘T)"
+          aria-label="New tab"
+          onClick={() => send({ type: "tab.new" })}
+        >
+          <Icon name="plus" size={15} />
+        </button>
+        <span
+          className={`bridge-dot ${connected ? "on" : ""}`}
+          title={connected ? "UI bridge connected" : "UI bridge offline"}
+        />
       </div>
 
       <div className="toolbar">
+        <div className="nav-group">
+          <button
+            className="nav-icon"
+            title="Back (⌘[)"
+            aria-label="Back"
+            onClick={() => send({ type: "command", name: "back" })}
+          >
+            <Icon name="back" />
+          </button>
+          <button
+            className="nav-icon"
+            title="Forward (⌘])"
+            aria-label="Forward"
+            onClick={() => send({ type: "command", name: "forward" })}
+          >
+            <Icon name="forward" />
+          </button>
+          <button
+            className={`nav-icon ${loading ? "spinning" : ""}`}
+            title="Reload (⌘R)"
+            aria-label="Reload"
+            onClick={() => send({ type: "command", name: "reload" })}
+          >
+            <Icon name="reload" />
+          </button>
+        </div>
+
+        <div className={`omnibox ${secure ? "secure" : ""}`}>
+          <span className="scheme">
+            <Icon name={secure ? "lock" : "globe"} size={14} />
+          </span>
+          <input
+            ref={addressRef}
+            value={url}
+            spellCheck={false}
+            onChange={(event) => setUrl(event.target.value)}
+            onFocus={(event) => {
+              setEditing(true);
+              event.currentTarget.select();
+            }}
+            onBlur={() => setEditing(false)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.currentTarget.blur();
+                setEditing(false);
+                navigate();
+              } else if (event.key === "Escape") {
+                setUrl(displayUrl(state?.url));
+                setEditing(false);
+                event.currentTarget.blur();
+              }
+            }}
+            placeholder="Search or enter URL"
+            aria-label="Address"
+          />
+          {loading ? <span className="mini-spinner" /> : null}
+        </div>
+
         <button
-          className="icon"
-          title="Back"
-          onClick={() => send({ type: "command", name: "back" })}
+          className={`agent-btn ${agent ? "active" : ""}`}
+          onClick={toggleAgent}
+          title="Toggle Agent panel"
         >
-          ‹
-        </button>
-        <button
-          className="icon"
-          title="Forward"
-          onClick={() => send({ type: "command", name: "forward" })}
-        >
-          ›
-        </button>
-        <button
-          className="icon"
-          title="Reload"
-          onClick={() => send({ type: "command", name: "reload" })}
-        >
-          ⟳
-        </button>
-        <input
-          className="address"
-          value={url}
-          spellCheck={false}
-          onChange={(event) => setUrl(event.target.value)}
-          onFocus={() => setEditing(true)}
-          onBlur={() => setEditing(false)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              setEditing(false);
-              navigate();
-            }
-          }}
-          placeholder="Search or enter URL"
-        />
-        <button
-          className={`agent ${agent ? "active" : ""}`}
-          onClick={() => {
-            const next = !agent;
-            setAgentLocal(next);
-            send({ type: "agent.toggle", open: next });
-          }}
-        >
-          Agent
+          <Icon name="sparkle" size={15} />
+          <span>Agent</span>
         </button>
       </div>
+
+      {loading ? <div className="loading-bar" /> : null}
     </div>
   );
 }

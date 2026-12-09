@@ -92,5 +92,14 @@ fn build_macos(name: &str, output: &std::path::Path, release: bool) -> anyhow::R
         .status()?;
     anyhow::ensure!(status.success(), "failed to set LSMinimumSystemVersion");
 
+    // Rebuilding the executable invalidates the linker signature as a bundle
+    // signature. Re-sign ad-hoc so local runs survive Gatekeeper. Release
+    // artifacts are still unsigned/notarized by Apple.
+    let status = Command::new("codesign")
+        .args(["--force", "--deep", "--sign", "-"])
+        .arg(&path)
+        .status()?;
+    anyhow::ensure!(status.success(), "failed to ad-hoc sign the app bundle");
+
     Ok(path)
 }

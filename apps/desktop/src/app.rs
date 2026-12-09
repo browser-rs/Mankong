@@ -17,12 +17,29 @@ use crate::cef_client::{BrowserState, MankongClient, SharedBrowser};
 use crate::pump::{self, Pump};
 use crate::UserEvent;
 
-const CHROME_HEIGHT: f64 = 88.0;
+const CHROME_HEIGHT: f64 = 112.0;
 const AGENT_WIDTH: f64 = 360.0;
 
 const CHROME_URL: &str = "data:text/html,%3Ctitle%3EMankong%3C%2Ftitle%3E%3Cbody%20style%3D%22margin%3A0%3Bbackground%3Argb(30%2C30%2C30)%3Bcolor%3Awhite%3Bfont-family%3A-apple-system%22%3E%3Cdiv%20style%3D%22height%3A88px%3Bdisplay%3Aflex%3Balign-items%3Acenter%3Bgap%3A8px%3Bpadding%3A0%2012px%22%3E%3Cbutton%3E%26lt%3B%3C%2Fbutton%3E%3Cinput%20placeholder%3D%22Search%20or%20enter%20URL%22%20style%3D%22flex%3A1%3Bheight%3A28px%3Bborder-radius%3A14px%3Bpadding%3A0%2012px%22%3E%3C%2Fdiv%3E%3C%2Fbody%3E";
 
 const CONTENT_B_URL: &str = "data:text/html,%3Ctitle%3ETab%20B%3C%2Ftitle%3E%3Cbody%20style%3D%22margin%3A0%3Bbackground%3Argb(27%2C43%2C58)%3Bcolor%3Awhite%3Bfont-family%3A-apple-system%22%3E%3Ch1%3ETab%20B%3C%2Fh1%3E%3Cinput%20placeholder%3D%22IME%20test%22%3E%3C%2Fbody%3E";
+
+const NEW_TAB_URL: &str = concat!(
+    "data:text/html;base64,",
+    "PCFkb2N0eXBlIGh0bWw+CjxodG1sPjxoZWFkPjxtZXRhIGNoYXJzZXQ9InV0Zi04Ij48dGl0bGU+TmV3IFRhYjwvdGl0bGU+",
+    "CjxzdHlsZT4KaHRtbCxib2R5e2hlaWdodDoxMDAlO21hcmdpbjowfQpib2R5e2Rpc3BsYXk6ZmxleDthbGlnbi1pdGVtczpj",
+    "ZW50ZXI7anVzdGlmeS1jb250ZW50OmNlbnRlcjtiYWNrZ3JvdW5kOnJhZGlhbC1ncmFkaWVudCgxMjAlIDgwJSBhdCA1MCUg",
+    "MCUsIzI2MjYzMyAwJSwjMTcxNzFiIDY1JSk7Y29sb3I6I2U4ZThlZjtmb250LWZhbWlseTotYXBwbGUtc3lzdGVtLEJsaW5r",
+    "TWFjU3lzdGVtRm9udCwiU2Vnb2UgVUkiLHNhbnMtc2VyaWZ9Ci53cmFwe3RleHQtYWxpZ246Y2VudGVyO3RyYW5zZm9ybTp0",
+    "cmFuc2xhdGVZKC02dmgpfQoubG9nb3t3aWR0aDo1OHB4O2hlaWdodDo1OHB4O21hcmdpbjowIGF1dG8gMThweDtib3JkZXIt",
+    "cmFkaXVzOjE3cHg7YmFja2dyb3VuZDpsaW5lYXItZ3JhZGllbnQoMTQ1ZGVnLCM3YzhjZmYsI2IwN2NmZik7ZGlzcGxheTpn",
+    "cmlkO3BsYWNlLWl0ZW1zOmNlbnRlcjtmb250LXdlaWdodDo3MDA7Zm9udC1zaXplOjI2cHg7Y29sb3I6I2ZmZjtib3gtc2hh",
+    "ZG93OjAgMThweCA1MHB4IHJnYmEoMTI0LDE0MCwyNTUsLjM1KX0KaDF7Zm9udC1zaXplOjIycHg7Zm9udC13ZWlnaHQ6NjAw",
+    "O21hcmdpbjowIDAgOHB4O2xldHRlci1zcGFjaW5nOi4wMWVtfQpwe21hcmdpbjowO2NvbG9yOiM4ZjhmOWM7Zm9udC1zaXpl",
+    "OjEzcHh9Cjwvc3R5bGU+PC9oZWFkPgo8Ym9keT48ZGl2IGNsYXNzPSJ3cmFwIj48ZGl2IGNsYXNzPSJsb2dvIj5NPC9kaXY+",
+    "PGgxPk1hbmtvbmc8L2gxPjxwPlR5cGUgYSBVUkwgYWJvdmUsIG9yIGFzayB0aGUgQWdlbnQgdG8gdGFrZSBvdmVyLjwvcD48",
+    "L2Rpdj48L2JvZHk+PC9odG1sPg==",
+);
 
 struct Pane {
     state: SharedBrowser,
@@ -219,6 +236,10 @@ impl DesktopApp {
             "created chrome and content browsers"
         );
         self.publish_chrome_state();
+
+        if std::env::var("MANKONG_AGENT_OPEN").is_ok() {
+            self.set_agent_open(true);
+        }
 
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
@@ -828,6 +849,85 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
                         if let Some(index) = value.get("index").and_then(|value| value.as_u64()) {
                             self.switch_content(index as usize);
                         }
+                    }
+                    "tab.new" => {
+                        let (width, height) = self.window_dip_size();
+                        let index = self.contents.len();
+                        let pane = self.create_pane(
+                            NEW_TAB_URL,
+                            PaneLayout {
+                                x: 0.0,
+                                y: CHROME_HEIGHT,
+                                width,
+                                height: (height - CHROME_HEIGHT).max(1.0),
+                            },
+                            true,
+                            Some(index),
+                        );
+                        self.contents.push(pane);
+                        self.switch_content(index);
+
+                        // CEF creates the browser asynchronously; re-apply
+                        // bounds once it exists.
+                        let proxy = self.proxy.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_millis(300));
+                            let _ = proxy.send_event(UserEvent::ChromeLayout);
+                        });
+                    }
+                    "tab.close" => {
+                        let Some(closed) = value
+                            .get("index")
+                            .and_then(|value| value.as_u64())
+                            .map(|value| value as usize)
+                        else {
+                            return;
+                        };
+                        if self.contents.len() <= 1 || closed >= self.contents.len() {
+                            return;
+                        }
+
+                        let pane = self.contents.remove(closed);
+                        let browser = {
+                            let mut state = pane.state.lock().expect("browser state poisoned");
+                            state.tab = None;
+                            state.hidden = true;
+                            state.browser.clone()
+                        };
+                        if let Some(browser) = browser {
+                            if let Some(host) = browser.host() {
+                                host.close_browser(1);
+                            }
+                        }
+                        drop(pane);
+
+                        if closed < self.active {
+                            self.active -= 1;
+                        } else if closed == self.active {
+                            self.active = closed.min(self.contents.len() - 1);
+                        }
+
+                        for (index, pane) in self.contents.iter().enumerate() {
+                            pane.state.lock().expect("browser state poisoned").tab = Some(index);
+                        }
+
+                        self.resize_browsers();
+                        if let Some(pane) = self.contents.get(self.active) {
+                            let (browser, title) = {
+                                let state = pane.state.lock().expect("browser state poisoned");
+                                (state.browser.clone(), state.title.clone())
+                            };
+                            if let Some(browser) = browser {
+                                if let Some(host) = browser.host() {
+                                    host.set_focus(1);
+                                }
+                            }
+                            if let Some(window) = self.window.as_ref() {
+                                window.set_title(if title.is_empty() { "Mankong" } else { &title });
+                            }
+                        }
+                        tracing::info!(closed, active = self.active, "closed content tab");
+                        self.publish_chrome_state();
                     }
                     "navigate" => {
                         if let Some(url) = value.get("url").and_then(|value| value.as_str()) {
