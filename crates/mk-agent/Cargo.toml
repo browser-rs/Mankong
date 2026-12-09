@@ -1,0 +1,18 @@
+[package]
+name = "mk-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Minimal browser agent loop for Mankong"
+
+[dependencies]
+mk-host-cef = { path = "../mk-host-cef" }
+mk-tools = { path = "../mk-tools" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+async-trait = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

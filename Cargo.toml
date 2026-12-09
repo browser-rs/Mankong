@@ -5,6 +5,8 @@ members = [
     "crates/mk-proto",
     "crates/mk-host-cef",
     "crates/mk-page",
+    "crates/mk-tools",
+    "crates/mk-agent",
 ]
 
 [workspace.package]

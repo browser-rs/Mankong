@@ -1,0 +1,17 @@
+[package]
+name = "mk-tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Agent tool registry for Mankong"
+
+[dependencies]
+mk-host-cef = { path = "../mk-host-cef" }
+mk-page = { path = "../mk-page" }
+mk-proto = { path = "../mk-proto" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true

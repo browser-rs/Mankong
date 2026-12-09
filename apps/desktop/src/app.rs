@@ -208,6 +208,14 @@ impl DesktopApp {
                 let _ = proxy.send_event(UserEvent::CdpSmoke);
             });
         }
+
+        if std::env::var("MANKONG_AGENT_TASK").is_ok() {
+            let proxy = self.proxy.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(2500));
+                let _ = proxy.send_event(UserEvent::RunAgent);
+            });
+        }
     }
 
     fn create_pane(&self, url: &str, layout: PaneLayout, hidden: bool, tab: Option<usize>) -> Pane {
@@ -589,6 +597,67 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
                             }
                         }
                         Err(error) => tracing::warn!(%error, "CDP smoke: observe failed"),
+                    }
+                });
+            }
+            UserEvent::RunAgent => {
+                let task = std::env::var("MANKONG_AGENT_TASK").unwrap_or_default();
+                if task.is_empty() {
+                    tracing::warn!("RunAgent without MANKONG_AGENT_TASK");
+                    return;
+                }
+
+                let page = self.contents.first().and_then(|pane| {
+                    pane.state
+                        .lock()
+                        .expect("browser state poisoned")
+                        .cdp_page
+                        .clone()
+                });
+                let Some(page) = page else {
+                    tracing::warn!("agent: no content page session");
+                    return;
+                };
+
+                let context = mk_tools::ToolContext {
+                    session: page.cdp().clone(),
+                    page: page.clone(),
+                    tab: 0,
+                };
+
+                let model_name =
+                    std::env::var("MANKONG_MODEL").unwrap_or_else(|_| "scripted".to_string());
+                let model: Box<dyn mk_agent::Model> = if model_name == "openai" {
+                    match mk_agent::OpenAiModel::from_env() {
+                        Ok(model) => Box::new(model),
+                        Err(error) => {
+                            tracing::warn!(%error, "agent: failed to create OpenAI model");
+                            return;
+                        }
+                    }
+                } else {
+                    Box::new(mk_agent::ScriptedModel::default())
+                };
+
+                tracing::info!(model = %model_name, %task, "agent starting");
+                self.runtime.spawn(async move {
+                    let mut agent = mk_agent::Agent::new(model, context, 12);
+                    match agent.run(&task).await {
+                        Ok(outcome) => {
+                            for step in &outcome.steps {
+                                tracing::info!(
+                                    tool = %step.tool,
+                                    ok = step.result.is_ok(),
+                                    "agent step"
+                                );
+                            }
+                            tracing::info!(
+                                summary = %outcome.summary,
+                                steps = outcome.steps.len(),
+                                "agent finished"
+                            );
+                        }
+                        Err(error) => tracing::warn!(%error, "agent failed"),
                     }
                 });
             }

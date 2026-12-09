@@ -16,6 +16,7 @@
 | C1 CDP | ✅ macOS | 1+1 / screenshot / AX tree 均通 |
 | C2 观测 v0 | ✅ macOS | 1 元素 / 1301 字 / AX 35；ref 稳定；缓存 11µs |
 | C3 动作/核验 v0 | ✅ macOS | 点击 Learn more → Verified；导航后 StaleRef |
+| 最小 Agent loop | ✅ macOS | observe → click → finish，2 步 |
 | C4–C8 | ⬜ | 下一步 |
 | B1–B4 | ⬜ | 尚未开始 |
 

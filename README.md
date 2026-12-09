@@ -13,18 +13,20 @@
 
 ## 当前状态
 
-**A1/A2/A4/A5 + C1/C2/C3 已在 macOS arm64 通过首轮验收**：winit 窗口 + chrome browser + 两个 content browser + external pump；窗口 resize；标签切换；CDP session；稳定 ref + epoch 的结构化观测；AX 融合；观测缓存；真实点击 + before/after 核验；导航后旧 ref 返回 `StaleRef`。空闲 CPU 约 4.2%（主进程）/ 4.7%（含 helper），主进程 RSS 约 190MB，bundle 约 339MB。IME 组合输入仍需人工验证。
+**A1/A2/A4/A5 + C1/C2/C3 + 最小 Agent loop 已在 macOS arm64 通过首轮验收**：winit 窗口 + chrome browser + 两个 content browser + external pump；窗口 resize；标签切换；CDP session；稳定 ref + epoch 的结构化观测；AX 融合；观测缓存；真实点击 + before/after 核验；导航后旧 ref 返回 `StaleRef`；`mk-tools` + `mk-agent` 跑通 observe → click → finish。空闲 CPU 约 4.2%（主进程）/ 4.7%（含 helper），主进程 RSS 约 190MB，bundle 约 339MB。IME 组合输入仍需人工验证。
 
 已搭好最小工作区：
 
 ```
-apps/desktop        # cef-rs + winit 最小壳（A1/A2）
+apps/desktop        # cef-rs + winit shell（A1/A2/A4/A5 + CDP）
 crates/mk-proto     # 共享协议类型
 crates/mk-page      # 观测/动作/核验类型
-crates/mk-host-cef  # CEF host / CDP 会话（Phase 0 逐步填充）
+crates/mk-host-cef  # CEF host / CDP 会话 / observe / act
+crates/mk-tools     # Agent 工具注册表 + 执行
+crates/mk-agent     # 最小 Agent loop + Scripted/OpenAI 模型
 ```
 
-当前目标：**一个 winit 窗口 + 一个 child CEF browser + external message pump**，打开 `example.com`，空闲 CPU < 5%。
+当前目标：**把 observe/act 暴露成工具，用最小 Agent loop 跑第一条真实任务**。
 
 ## 前置依赖
 
@@ -58,8 +60,28 @@ CEF 在 macOS 上需要 `.app` bundle 和 helper app。打包流程接入后使�
 
 在此之前，直接 `cargo run` 会因为没有 `Contents/Frameworks` 而无法加载 CEF。
 
+## 运行 Agent smoke
+
+Scripted（不需要 API key）：
+
+```bash
+MANKONG_AGENT_TASK='Click the Learn more link and report the result' \
+MANKONG_MODEL=scripted \
+RUST_LOG=info \
+target/bundle/mankong-desktop.app/Contents/MacOS/mankong-desktop
+```
+
+OpenAI 兼容：
+
+```bash
+export OPENAI_API_KEY=...
+export OPENAI_BASE_URL=https://api.openai.com/v1
+export OPENAI_MODEL=gpt-4o-mini
+export MANKONG_MODEL=openai
+export MANKONG_AGENT_TASK='Click the Learn more link and report the result'
+```
+
 ## 目录约定
 
-- `crates/mk-*` 不依赖 CEF/winit，便于被 `host-cdp`、CLI、评测复用。
-- CEF/unsafe 代码只放在 `mk-host-cef`；最终收口到 `cdp_raw.rs`。
-- 页面协议与工具契约以 `mk-proto` / `mk-page` 为准。
+- `mk-proto` / `mk-page` / `mk-tools` / `mk-agent` 不依赖 CEF/winit；`mk-host-cef` 是唯一的 CEF 适配层。
+- 页面协议与工具契约以 `mk-proto` / `mk-page` / `mk-tools` 为准。

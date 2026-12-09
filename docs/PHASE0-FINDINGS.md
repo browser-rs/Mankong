@@ -205,6 +205,51 @@ settings.cache_path = ".../target/cef-profile";
   - `data-mk-ref` 会留在页面 DOM 上；
   - `Page.captureScreenshot` 在窗口被完全遮挡时可能等待帧而超时；C1 在窗口可见时已验证成功。
 
+### 2.13 最小 Agent loop + 工具
+
+`crates/mk-tools`：
+
+- 工具目录：`observe` / `click` / `type_text` / `fill` / `select` / `hover` / `scroll` / `press_key` / `navigate` / `wait` / `finish`。
+- 每个工具都是 `PageSession` 的薄封装；副作用仍走 act/verify。
+- `ToolSpec` 带 JSON Schema，可直接转 OpenAI function tools。
+
+`crates/mk-agent`：
+
+- `Model` trait：`next(messages, tools)` → content + tool calls。
+- `ScriptedModel`：确定性测试规划器（observe → click 第一个 `<a>` → finish）。
+- `OpenAiModel`：任意 OpenAI 兼容 `/chat/completions`，支持 tool_calls；通过环境变量配置。
+- `Agent::run(task)`：system + user → model → tool → tool result → 循环，最多 12 步；遇到 `finish` 返回 summary。
+
+实测（scripted）：
+
+```
+MANKONG_AGENT_TASK='Click the Learn more link and report the result' \
+MANKONG_MODEL=scripted ...
+```
+
+结果：
+
+- step 1 `observe`：找到 ref `dmxfz...-e1`；
+- step 2 `click`：`Verified { changes: ["url","title","elements","text"] }`；
+- `finish`：`Clicked the first link: {"changes":["url","title","elements","text"],"kind":"verified"}`；
+- 总步数 2，agent 正常结束。
+
+OpenAI 兼容配置：
+
+```bash
+export OPENAI_API_KEY=...
+export OPENAI_BASE_URL=https://api.openai.com/v1   # 或 DeepSeek/GLM/自建
+export OPENAI_MODEL=gpt-4o-mini
+export MANKONG_MODEL=openai
+```
+
+限制：
+
+- ScriptedModel 是确定性测试规划器，不是通用智能；
+- OpenAI 适配器尚未用真实 key 跑过；
+- 没有多标签/多任务调度、审批 UI、预算控制；
+- `finish` 的 summary 目前会把工具 JSON 原样带出。
+
 ---
 
 ## 3. 当前代码结构
@@ -225,6 +270,9 @@ apps/desktop/
 crates/mk-host-cef/
 ├─ src/cdp.rs           # DevTools observer + CdpSession actor
 └─ src/page.rs          # observe / act / wait_stable / verify
+
+crates/mk-tools/        # tool registry + execution
+crates/mk-agent/        # Agent loop + Scripted/OpenAI models
 ```
 
 打包：
@@ -262,10 +310,11 @@ MANKONG_AUTOSWITCH_MS=3000 RUST_LOG=info target/bundle/mankong-desktop.app/Conte
 | C1 CDP session | ✅ macOS | 1+1 / screenshot / AX tree 均通 |
 | C2 结构化观测 | ✅ macOS（v0） | example.com 1 元素 / 1301 字 |
 | C3 动作 + 核验 | ✅ macOS（v0） | 点击 Learn more → Verified |
+| 最小 Agent loop | ✅ macOS（scripted） | observe → click → finish，2 步 |
 | IME 组合输入 | 待人工 | 地址栏/内容 input 已具备；自动化不可靠 |
 | HTTPS 首次连接失败 | 观察 | `ERR_CONNECTION_CLOSED` 后重试成功；需排查代理/网络/证书路径 |
 | 总内存 ~830MB | 观察 | 3 个 browser；后续做标签丢弃/进程计数 |
 | release keychain | 未验 | 目前 debug 用 mock keychain |
 | Windows/Linux | 未验 | Gate B 尚未开始 |
 
-建议下一步：**mk-tools + 最小 Agent loop**（把 observe/act/verify 暴露成工具），或先补 ref epoch / AX 融合。Windows/Linux 的 A4/A5 与 Gate B 仍待做。
+建议下一步：用真实 OpenAI 兼容 key 跑一轮模型驱动任务；或补多标签 Agent、审批 UI、预算/轨迹。Windows/Linux 的 A4/A5 与 Gate B 仍待做。
