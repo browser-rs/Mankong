@@ -894,10 +894,17 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
                         self.agent_running = true;
                         self.publish_chrome_state();
 
+                        let approval: Arc<dyn mk_tools::ApprovalGate> =
+                            match self.chrome_bridge.as_ref() {
+                                Some(bridge) => bridge.approvals(),
+                                None => Arc::new(mk_tools::AutoApprove),
+                            };
+
                         let context = mk_tools::ToolContext {
                             session: page.cdp().clone(),
                             page: page.clone(),
                             tab: self.active,
+                            approval,
                         };
                         let bridge = self.chrome_bridge.clone();
                         let proxy = self.proxy.clone();
@@ -969,6 +976,8 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
                     session: page.cdp().clone(),
                     page: page.clone(),
                     tab: 0,
+                    // Headless smoke runs have no UI to answer prompts.
+                    approval: Arc::new(mk_tools::AutoApprove),
                 };
 
                 let Some(model) = self.create_model() else {

@@ -22,6 +22,7 @@ function useBridge() {
   const [connected, setConnected] = useState(false);
   const [state, setState] = useState(null);
   const [events, setEvents] = useState([]);
+  const [approvals, setApprovals] = useState([]);
 
   useEffect(() => {
     let closed = false;
@@ -41,6 +42,17 @@ function useBridge() {
           if (message.type === "state") setState(message);
           if (message.type === "agent.event") {
             setEvents((previous) => [...previous.slice(-199), message.event]);
+          }
+          if (message.type === "approval.request") {
+            setApprovals((previous) => [
+              ...previous.filter((item) => item.id !== message.id),
+              message,
+            ]);
+          }
+          if (message.type === "approval.resolved") {
+            setApprovals((previous) =>
+              previous.filter((item) => item.id !== message.id),
+            );
           }
         } catch {
           // Ignore malformed bridge messages.
@@ -68,7 +80,7 @@ function useBridge() {
     }
   };
 
-  return { connected, send, state, events };
+  return { connected, send, state, events, approvals };
 }
 
 function Chrome() {
@@ -212,7 +224,7 @@ function AgentEventView({ event }) {
 function AgentPanel() {
   const [task, setTask] = useState("");
   const [localTasks, setLocalTasks] = useState([]);
-  const { connected, send, state, events } = useBridge();
+  const { connected, send, state, events, approvals } = useBridge();
   const running = state?.agent_running ?? false;
 
   const submit = () => {
@@ -254,6 +266,40 @@ function AgentPanel() {
         ))}
         {events.map((event, index) => (
           <AgentEventView event={event} key={`event-${index}`} />
+        ))}
+        {approvals.map((approval) => (
+          <div className="approval" key={approval.id}>
+            <div className="approval-title">
+              Allow <code>{approval.tool}</code>?
+            </div>
+            <pre>{summarize(approval.arguments, 400)}</pre>
+            <div className="approval-actions">
+              <button
+                className="approve"
+                onClick={() =>
+                  send({
+                    type: "approval.resolve",
+                    id: approval.id,
+                    allow: true,
+                  })
+                }
+              >
+                Allow
+              </button>
+              <button
+                className="deny"
+                onClick={() =>
+                  send({
+                    type: "approval.resolve",
+                    id: approval.id,
+                    allow: false,
+                  })
+                }
+              >
+                Deny
+              </button>
+            </div>
+          </div>
         ))}
       </div>
 

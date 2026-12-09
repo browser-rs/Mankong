@@ -110,13 +110,14 @@ packages/chrome-ui  React chrome + right-side Agent panel (?view=agent)
 
 - Page content is untrusted input. Never put secrets or credentials in prompts/logs.
 - API keys are env-only; do not write them to docs, tests, or commits.
-- There is **no approval UI, cancel, budget or conversation history yet**. High-risk actions execute directly; do not describe the product as production-safe.
+- Side-effecting tools (everything except `observe`, `wait`, `finish`) go through `mk_tools::ApprovalGate` before they run. The Agent panel shows Allow/Deny cards; requests time out and **fail closed** after 120s. Headless `MANKONG_AGENT_TASK` smoke runs use `AutoApprove`.
+- There is **no cancel, budget or conversation history yet**. Do not describe the product as production-safe.
 - Agent still operates the active content tab only; no multi-tab crew.
 - IME composition is not manually verified yet.
 
 ## Known gaps
 
-Approvals/cancel/history; multi-tab Agent; `mankong://` + Message Router; real IME verification; Windows/Linux A4/A5; Windows bootstrap sandbox (Gate B); extensions/PDF/DRM.
+Cancel/history; multi-tab Agent; `mankong://` + Message Router; real IME verification; Windows/Linux A4/A5; Windows bootstrap sandbox (Gate B); extensions/PDF/DRM.
 
 ## Where the hard-won details live
 

@@ -5,17 +5,39 @@
 
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use mk_host_cef::{CdpSession, PageSession};
 use mk_page::Action;
 use mk_proto::ElementRef;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovalDecision {
+    Allow,
+    Deny,
+}
+
+#[async_trait]
+pub trait ApprovalGate: Send + Sync {
+    async fn approve(&self, tool: &str, arguments: &Value) -> ApprovalDecision;
+}
+
+pub struct AutoApprove;
+
+#[async_trait]
+impl ApprovalGate for AutoApprove {
+    async fn approve(&self, _tool: &str, _arguments: &Value) -> ApprovalDecision {
+        ApprovalDecision::Allow
+    }
+}
+
 #[derive(Clone)]
 pub struct ToolContext {
     pub page: Arc<PageSession>,
     pub session: CdpSession,
     pub tab: usize,
+    pub approval: Arc<dyn ApprovalGate>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -173,7 +195,21 @@ pub fn specs() -> Vec<ToolSpec> {
     ]
 }
 
+/// Tools that mutate page state or navigate need an explicit user decision.
+pub fn requires_approval(name: &str) -> bool {
+    !matches!(name, "observe" | "wait" | "finish")
+}
+
 pub async fn execute(ctx: &ToolContext, call: &ToolCall) -> ToolResult {
+    if requires_approval(&call.name) {
+        match ctx.approval.approve(&call.name, &call.arguments).await {
+            ApprovalDecision::Allow => {}
+            ApprovalDecision::Deny => {
+                return ToolResult::error(format!("user denied {}", call.name));
+            }
+        }
+    }
+
     match call.name.as_str() {
         "observe" => match ctx.page.observe().await {
             Ok(observation) => match serde_json::to_value(observation) {

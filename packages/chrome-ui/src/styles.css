@@ -277,6 +277,57 @@ html.agent-view #root {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+.approval {
+  border: 1px solid #6b5a2e;
+  background: #2a2418;
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.approval-title {
+  color: #f0d9a8;
+  margin-bottom: 6px;
+}
+
+.approval pre {
+  margin: 0 0 8px;
+  max-height: 120px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #c9bfa3;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.approval-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.approval-actions button {
+  flex: 1;
+  height: 28px;
+  border: 1px solid #4a4a52;
+  border-radius: 7px;
+  background: #2d2d34;
+  color: #e7e7ee;
+  font: inherit;
+  cursor: pointer;
+}
+
+.approval-actions .approve {
+  border-color: #3f6b4a;
+  background: #22301f;
+  color: #d8f0de;
+}
+
+.approval-actions .deny {
+  border-color: #5a2e33;
+  background: #301f21;
+  color: #ffb4b4;
+}
+
 .agent-input {
   flex: none;
   display: flex;

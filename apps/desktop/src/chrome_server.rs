@@ -3,7 +3,10 @@
 //! Phase 0 transport: random loopback port + bearer token in the URL. The
 //! production path will move the UI to `mankong://` + CEF Message Router.
 
+use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::{
     extract::{
@@ -20,7 +23,7 @@ use rust_embed::RustEmbed;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, oneshot};
 use winit::event_loop::EventLoopProxy;
 
 use crate::UserEvent;
@@ -34,6 +37,7 @@ struct AppState {
     token: String,
     proxy: EventLoopProxy<UserEvent>,
     state_tx: broadcast::Sender<Value>,
+    approvals: Arc<ApprovalBroker>,
 }
 
 #[derive(Deserialize)]
@@ -46,11 +50,107 @@ struct TokenQuery {
 pub struct ChromeBridge {
     pub url: String,
     state_tx: broadcast::Sender<Value>,
+    approvals: Arc<ApprovalBroker>,
 }
 
 impl ChromeBridge {
     pub fn publish(&self, value: Value) {
         let _ = self.state_tx.send(value);
+    }
+
+    /// Approval gate for agent actions started from the Agent panel.
+    pub fn approvals(&self) -> Arc<ApprovalBroker> {
+        Arc::clone(&self.approvals)
+    }
+}
+
+/// Pending user decisions for side-effecting agent tools.
+///
+/// The agent runs on the tokio runtime; the React panel answers over the
+/// loopback WebSocket. Requests are broadcast so any connected UI can answer,
+/// and an unanswered request is denied after `APPROVAL_TIMEOUT`.
+pub struct ApprovalBroker {
+    inner: Mutex<ApprovalState>,
+    state_tx: broadcast::Sender<Value>,
+}
+
+struct ApprovalState {
+    next_id: u64,
+    pending: HashMap<String, oneshot::Sender<bool>>,
+}
+
+const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
+
+impl ApprovalBroker {
+    fn new(state_tx: broadcast::Sender<Value>) -> Self {
+        Self {
+            inner: Mutex::new(ApprovalState {
+                next_id: 1,
+                pending: HashMap::new(),
+            }),
+            state_tx,
+        }
+    }
+
+    async fn request(&self, tool: &str, arguments: &Value) -> bool {
+        let (tx, rx) = oneshot::channel();
+        let id = {
+            let mut inner = self.inner.lock().expect("approval state poisoned");
+            let id = format!("approval-{}", inner.next_id);
+            inner.next_id += 1;
+            inner.pending.insert(id.clone(), tx);
+            id
+        };
+
+        let _ = self.state_tx.send(json!({
+            "type": "approval.request",
+            "id": id,
+            "tool": tool,
+            "arguments": arguments,
+        }));
+
+        // If the panel is gone or the user never answers, fail closed.
+        match tokio::time::timeout(APPROVAL_TIMEOUT, rx).await {
+            Ok(Ok(allow)) => allow,
+            _ => {
+                self.finish(&id, false);
+                false
+            }
+        }
+    }
+
+    fn resolve(&self, id: &str, allow: bool) -> bool {
+        self.finish(id, allow)
+    }
+
+    fn finish(&self, id: &str, allow: bool) -> bool {
+        let sender = self
+            .inner
+            .lock()
+            .expect("approval state poisoned")
+            .pending
+            .remove(id);
+        let Some(sender) = sender else {
+            return false;
+        };
+        let _ = sender.send(allow);
+        let _ = self.state_tx.send(json!({
+            "type": "approval.resolved",
+            "id": id,
+            "allow": allow,
+        }));
+        true
+    }
+}
+
+#[async_trait::async_trait]
+impl mk_tools::ApprovalGate for ApprovalBroker {
+    async fn approve(&self, tool: &str, arguments: &Value) -> mk_tools::ApprovalDecision {
+        if self.request(tool, arguments).await {
+            mk_tools::ApprovalDecision::Allow
+        } else {
+            mk_tools::ApprovalDecision::Deny
+        }
     }
 }
 
@@ -64,11 +164,13 @@ pub fn start(
     let addr: SocketAddr = listener.local_addr()?;
     let token = uuid::Uuid::new_v4().to_string();
     let (state_tx, _) = broadcast::channel(64);
+    let approvals = Arc::new(ApprovalBroker::new(state_tx.clone()));
 
     let state = AppState {
         token: token.clone(),
         proxy,
         state_tx: state_tx.clone(),
+        approvals: Arc::clone(&approvals),
     };
 
     let app = Router::new()
@@ -91,6 +193,7 @@ pub fn start(
     Ok(ChromeBridge {
         url: format!("http://127.0.0.1:{}/?token={}", addr.port(), token),
         state_tx,
+        approvals,
     })
 }
 
@@ -142,6 +245,22 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                     Some(Ok(Message::Text(text))) => {
                         match serde_json::from_str::<Value>(text.as_str()) {
                             Ok(value) => {
+                                if value.get("type").and_then(Value::as_str)
+                                    == Some("approval.resolve")
+                                {
+                                    let id = value
+                                        .get("id")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or_default();
+                                    let allow = value
+                                        .get("allow")
+                                        .and_then(Value::as_bool)
+                                        .unwrap_or(false);
+                                    if !state.approvals.resolve(id, allow) {
+                                        tracing::debug!(id, "approval already resolved");
+                                    }
+                                    continue;
+                                }
                                 if let Err(error) = state.proxy.send_event(UserEvent::ChromeCommand(value)) {
                                     tracing::warn!(%error, "failed to forward chrome command");
                                     break;
@@ -169,5 +288,56 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn approval_allow_round_trip() {
+        let (tx, mut rx) = broadcast::channel(8);
+        let broker = Arc::new(ApprovalBroker::new(tx));
+
+        let pending = {
+            let broker = Arc::clone(&broker);
+            tokio::spawn(async move { broker.request("click", &json!({ "ref": "mk-1" })).await })
+        };
+
+        let message = rx.recv().await.expect("approval request");
+        assert_eq!(message["type"], "approval.request");
+        assert_eq!(message["tool"], "click");
+        let id = message["id"].as_str().expect("id").to_string();
+
+        assert!(broker.resolve(&id, true));
+        assert!(pending.await.expect("join"));
+
+        let resolved = rx.recv().await.expect("resolution");
+        assert_eq!(resolved["type"], "approval.resolved");
+        assert_eq!(resolved["allow"], true);
+    }
+
+    #[tokio::test]
+    async fn approval_deny_returns_false() {
+        let (tx, mut rx) = broadcast::channel(8);
+        let broker = Arc::new(ApprovalBroker::new(tx));
+
+        let pending = {
+            let broker = Arc::clone(&broker);
+            tokio::spawn(async move { broker.request("navigate", &json!({ "url": "x" })).await })
+        };
+
+        let message = rx.recv().await.expect("approval request");
+        let id = message["id"].as_str().expect("id").to_string();
+        assert!(broker.resolve(&id, false));
+        assert!(!pending.await.expect("join"));
+    }
+
+    #[tokio::test]
+    async fn resolving_unknown_request_is_a_noop() {
+        let (tx, _rx) = broadcast::channel(8);
+        let broker = ApprovalBroker::new(tx);
+        assert!(!broker.resolve("missing", true));
     }
 }

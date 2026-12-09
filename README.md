@@ -27,7 +27,7 @@ crates/mk-agent     # 最小 Agent loop + Scripted/OpenAI/Anthropic 模型
 packages/chrome-ui  # React + Vite chrome UI（构建到 dist 后嵌入二进制）
 ```
 
-当前目标：**补审批/取消/会话历史，再做多标签 Agent 与 `mankong://` 生产化桥**。
+当前目标：**补取消/会话历史，再做多标签 Agent 与 `mankong://` 生产化桥**。
 
 ## 前置依赖
 
