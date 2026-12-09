@@ -1,0 +1,112 @@
+# AGENTS.md — Mankong
+
+Cross-platform Agent-native browser. Current stage: **Phase 0 (CEF + winit)**. Only macOS arm64 is verified; Windows/Linux and Gate B are not started.
+
+## Fast verification
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+There are no meaningful unit tests yet. The real checks are the smoke runs below. A single crate can be checked with `cargo check -p <crate>`.
+
+## Build
+
+```bash
+# Chrome UI is React + Vite; dist/ is committed and embedded via rust-embed.
+(cd packages/chrome-ui && bun install && bun run build)
+
+cargo build -p mankong-desktop --bins
+cargo run --bin mankong-bundle -- mankong-desktop target/bundle
+```
+
+First CEF build downloads ~1 GB and compiles the C++ wrapper (20–40 min). Requires `cmake` and `ninja` (`brew install cmake ninja`).
+
+**Do not run `cargo run -p mankong-desktop` on macOS.** CEF needs the `.app` bundle, helper apps and `Contents/Frameworks`. Run the bundled binary:
+
+```bash
+target/bundle/mankong-desktop.app/Contents/MacOS/mankong-desktop
+```
+
+If you change `packages/chrome-ui/src`, rerun `bun run build` before rebuilding Rust. Never hand-edit `packages/chrome-ui/dist`.
+
+## Smoke tests
+
+```bash
+pkill -f 'mankong-desktop Helper' 2>/dev/null || true
+pkill -f 'mankong-desktop.app/Contents/MacOS/mankong-desktop' 2>/dev/null || true
+```
+
+```bash
+# CDP: 1+1, screenshot, AX tree, observe, click/verify, stale ref
+MANKONG_CDP_SMOKE=1 RUST_LOG=info \
+  target/bundle/mankong-desktop.app/Contents/MacOS/mankong-desktop
+
+# Agent, no API key
+MANKONG_AGENT_TASK='Click the Learn more link and report the result' \
+MANKONG_MODEL=scripted RUST_LOG=info \
+  target/bundle/mankong-desktop.app/Contents/MacOS/mankong-desktop
+
+# Tab auto-switch
+MANKONG_AUTOSWITCH_MS=3000 RUST_LOG=info \
+  target/bundle/mankong-desktop.app/Contents/MacOS/mankong-desktop
+```
+
+Real models use env only (never commit keys):
+
+- `MANKONG_MODEL=openai` + `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL`
+- `MANKONG_MODEL=anthropic` + `ANTHROPIC_API_KEY` / `ANTHROPIC_BASE_URL` / `ANTHROPIC_MODEL`
+
+## Architecture map
+
+```
+apps/desktop        winit shell, CEF panes, layout, macOS shims, loopback UI server
+  src/app.rs        chrome/content/agent panes, tab switching, resize, bridge wiring
+  src/chrome_server loopback HTTP + WebSocket for the React UI
+  src/mac_pump.rs   CFRunLoopTimer CEF pump
+  src/mac_app.rs    NSApplication CefAppProtocol shim + sendEvent swizzle
+  src/native_view.rs child NSView bounds/hidden
+crates/mk-proto     shared types (ElementRef/Rect/HostEvent)
+crates/mk-page      Observation/Action/Verdict/AxNode
+crates/mk-host-cef  cdp.rs (CdpSession), page.rs (observe/act/verify)
+crates/mk-tools     tool registry/execution
+crates/mk-agent     Model trait, Agent loop, Scripted/OpenAI/Anthropic
+packages/chrome-ui  React chrome + right-side Agent panel (?view=agent)
+```
+
+- Chrome UI is served over `127.0.0.1` HTTP + WebSocket with a random port and UUID token. `mankong://` + CEF Message Router is **not** implemented yet.
+- Agent panel is a separate right-side CEF browser (360 DIP), not an overlay. Opening it shrinks content width.
+- Rust→UI state: `active`, `tabs`, `url`, `loading`, `agent`, `agent_running`. UI→Rust: `tab.select`, `navigate`, `command`, `agent.toggle`, `agent.ask`, `state.request`.
+- Agent events: `assistant` / `tool_call` / `tool_result` / `finished` / `error`.
+
+## CEF + winit non-negotiables
+
+- **Never pump CEF from a winit event callback.** It runs a nested AppKit loop and trips winit's re-entrancy panic. macOS uses `mac_pump.rs` (`CFRunLoopTimer`) instead.
+- CEF needs **periodic** `do_message_loop_work()` even when `on_schedule_message_pump_work` is not called. Do not regress to "pump only on callback"; navigation stalls.
+- Keep `--use-alloy-style`. Without it CEF draws its own toolbar. Per-browser `WindowInfo.runtime_style` alone is not enough.
+- macOS requires the `NSApplication` shim in `mac_app.rs` (`isHandlingSendEvent` / `setHandlingSendEvent:` + `sendEvent:` swizzle). Removing it makes Alloy crash with `NSInvalidArgumentException`.
+- Debug builds add `--use-mock-keychain`, `--disable-background-networking`, `--disable-gpu`. The GPU flag is a real workaround for repeated macOS CEF smoke runs (`GPU process isn't usable`); test before removing.
+- winit's macOS content view is **flipped (top-left origin)**. `SetAsChild` bounds and `NSView setFrame:` both use top-left here; do not convert to bottom-left.
+- Create browsers only after `on_context_initialized` (currently via `UserEvent::CefReady`). Keep the `Client` alive in `Pane._client`; dropping it silences load/display callbacks.
+- Resize child views with `setFrame` + `was_resized`; hide with `was_hidden` + `setHidden`. `Page.captureScreenshot` can hang when the window is fully occluded.
+
+## Agent / security
+
+- Page content is untrusted input. Never put secrets or credentials in prompts/logs.
+- API keys are env-only; do not write them to docs, tests, or commits.
+- There is **no approval UI, cancel, budget or conversation history yet**. High-risk actions execute directly; do not describe the product as production-safe.
+- Agent still operates the active content tab only; no multi-tab crew.
+- IME composition is not manually verified yet.
+
+## Known gaps
+
+Approvals/cancel/history; multi-tab Agent; `mankong://` + Message Router; real IME verification; Windows/Linux A4/A5; Windows bootstrap sandbox (Gate B); extensions/PDF/DRM.
+
+## Where the hard-won details live
+
+- `docs/PHASE0-FINDINGS.md` — CEF/winit/Apple quirks, CDP/agent results, known limitations. Read this first.
+- `docs/CEF-PLAN.md` — engine/architecture plan.
+- `docs/CDP-WRAPPER.md` — message pump and CDP session design.
+- `docs/PHASE0-BACKLOG.md` — current Phase 0 status.
