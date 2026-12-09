@@ -242,6 +242,17 @@ function Chrome() {
     }
   }, [editing, state]);
 
+  // Chromium focuses the first input when the chrome view gains focus. Keep
+  // the address bar idle on startup so the active tab URL is shown.
+  useEffect(() => {
+    const blurAddress = () => {
+      const active = document.activeElement;
+      if (active && active.tagName === "INPUT") active.blur();
+    };
+    const timers = [80, 700, 1400].map((ms) => window.setTimeout(blurAddress, ms));
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (event) => {
       const mod = event.metaKey || event.ctrlKey;
@@ -388,6 +399,8 @@ function Chrome() {
             ref={addressRef}
             value={url}
             spellCheck={false}
+            autoComplete="off"
+            tabIndex={-1}
             onChange={(event) => setUrl(event.target.value)}
             onFocus={(event) => {
               setEditing(true);

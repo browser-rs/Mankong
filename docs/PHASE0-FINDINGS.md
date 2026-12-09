@@ -315,7 +315,7 @@ UI 设计（2026-12 刷新，紧凑 / 类桌面 chrome）：
 - 自定义缩放按钮（WS `window.toggle_maximize`）在 1280×800 与 2560×1332 之间切换正常；`window.close` 能退出应用；
 - chrome UI 与内容 browser 分层正常（72px chrome + 下方 content）；
 - CEF 上报的拖拽区域同时包含 tabbar/toolbar 大矩形和控件/标签/地址栏的“洞”，`mac_drag` 会优先命中不可拖拽区域；
-- 由于自动化环境没有辅助访问权限，鼠标拖动窗口没有做事件回放，需人工确认。
+- 由于自动化环境没有辅助访问权限，鼠标拖动窗口没有做事件回放，需人工确认；无边框窗口的边缘 resize 也未做自动化验证（`NSWindowStyleMaskResizable` 已设置）。
 
 安全/边界：
 

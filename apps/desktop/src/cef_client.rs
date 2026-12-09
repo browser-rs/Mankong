@@ -195,27 +195,10 @@ wrap_load_handler! {
         fn on_load_end(
             &self,
             _browser: Option<&mut Browser>,
-            frame: Option<&mut Frame>,
+            _frame: Option<&mut Frame>,
             http_status_code: i32,
         ) {
             tracing::info!(status = http_status_code, "page load finished");
-
-            let is_chrome = self
-                .state
-                .lock()
-                .expect("browser state poisoned")
-                .tab
-                .is_none();
-            if is_chrome {
-                if let Some(frame) = frame {
-                    if frame.is_main() != 0 {
-                        let script = CefString::from(
-                            "document.querySelector('input')?.focus()",
-                        );
-                        frame.execute_java_script(Some(&script), None, 0);
-                    }
-                }
-            }
 
             let _ = self.proxy.send_event(UserEvent::LoadEnd);
             let _ = self.proxy.send_event(UserEvent::ChromeRefresh);
