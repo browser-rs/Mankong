@@ -17,6 +17,9 @@ pub struct BrowserState {
     pub title: String,
     pub loading: bool,
     pub pending_url: String,
+    pub hidden: bool,
+    /// `Some(index)` for content tabs, `None` for the chrome UI browser.
+    pub tab: Option<usize>,
 }
 
 pub type SharedBrowser = Arc<Mutex<BrowserState>>;
@@ -84,6 +87,15 @@ wrap_life_span_handler! {
                     .lock()
                     .expect("browser state poisoned")
                     .browser = Some(browser.clone());
+
+                let hidden = self
+                    .state
+                    .lock()
+                    .expect("browser state poisoned")
+                    .hidden;
+                if hidden {
+                    crate::native_view::set_browser_hidden(browser, true);
+                }
             }
         }
 
@@ -136,10 +148,28 @@ wrap_load_handler! {
         fn on_load_end(
             &self,
             _browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
+            frame: Option<&mut Frame>,
             http_status_code: i32,
         ) {
             tracing::info!(status = http_status_code, "page load finished");
+
+            let is_chrome = self
+                .state
+                .lock()
+                .expect("browser state poisoned")
+                .tab
+                .is_none();
+            if is_chrome {
+                if let Some(frame) = frame {
+                    if frame.is_main() != 0 {
+                        let script = CefString::from(
+                            "document.querySelector('input')?.focus()",
+                        );
+                        frame.execute_java_script(Some(&script), None, 0);
+                    }
+                }
+            }
+
             let _ = self.proxy.send_event(UserEvent::LoadEnd);
         }
 
@@ -184,11 +214,14 @@ wrap_display_handler! {
 
         fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
             let title = title.map(CefString::to_string).unwrap_or_default();
-            self.state
-                .lock()
-                .expect("browser state poisoned")
-                .title = title.clone();
-            let _ = self.proxy.send_event(UserEvent::Title(title));
+            let tab = {
+                let mut state = self.state.lock().expect("browser state poisoned");
+                state.title = title.clone();
+                state.tab
+            };
+            if let Some(tab) = tab {
+                let _ = self.proxy.send_event(UserEvent::Title { tab, title });
+            }
         }
     }
 }

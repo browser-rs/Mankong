@@ -1,7 +1,7 @@
-//! winit application shell around a single CEF content browser.
+//! winit application shell with a chrome browser and content tabs.
 //!
-//! Phase 0 (A1/A2) deliberately stops here: one window, one child browser,
-//! external CEF message pump. Tabs and the chrome UI come next.
+//! Phase 0 (A4/A5): one winit window, one chrome CEF browser at the top, and
+//! two content browsers below it. Only the active content view is visible.
 
 use std::sync::{Arc, Mutex};
 
@@ -16,15 +16,37 @@ use crate::cef_client::{BrowserState, MankongClient, SharedBrowser};
 use crate::pump::{self, Pump};
 use crate::UserEvent;
 
+const CHROME_HEIGHT: f64 = 88.0;
+
+const CHROME_URL: &str = "data:text/html,%3Ctitle%3EMankong%3C%2Ftitle%3E%3Cbody%20style%3D%22margin%3A0%3Bbackground%3Argb(30%2C30%2C30)%3Bcolor%3Awhite%3Bfont-family%3A-apple-system%22%3E%3Cdiv%20style%3D%22height%3A88px%3Bdisplay%3Aflex%3Balign-items%3Acenter%3Bgap%3A8px%3Bpadding%3A0%2012px%22%3E%3Cbutton%3E%26lt%3B%3C%2Fbutton%3E%3Cinput%20placeholder%3D%22Search%20or%20enter%20URL%22%20style%3D%22flex%3A1%3Bheight%3A28px%3Bborder-radius%3A14px%3Bpadding%3A0%2012px%22%3E%3C%2Fdiv%3E%3C%2Fbody%3E";
+
+const CONTENT_B_URL: &str = "data:text/html,%3Ctitle%3ETab%20B%3C%2Ftitle%3E%3Cbody%20style%3D%22margin%3A0%3Bbackground%3Argb(27%2C43%2C58)%3Bcolor%3Awhite%3Bfont-family%3A-apple-system%22%3E%3Ch1%3ETab%20B%3C%2Fh1%3E%3Cinput%20placeholder%3D%22IME%20test%22%3E%3C%2Fbody%3E";
+
+struct Pane {
+    state: SharedBrowser,
+    /// Keeps the CEF client alive; CEF may not retain it for us.
+    _client: Option<cef::Client>,
+}
+
+#[derive(Clone, Copy)]
+struct PaneLayout {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
 pub struct DesktopApp {
     args: cef::args::Args,
     pump: Pump,
     proxy: EventLoopProxy<UserEvent>,
     window: Option<Window>,
-    browser: SharedBrowser,
-    client: Option<cef::Client>,
+    chrome: Option<Pane>,
+    contents: Vec<Pane>,
+    active: usize,
     cef_app: Option<cef::App>,
     cef_initialized: bool,
+    autoswitch_started: bool,
     #[cfg(target_os = "macos")]
     pump_timer: Option<core_foundation::runloop::CFRunLoopTimer>,
 }
@@ -36,10 +58,12 @@ impl DesktopApp {
             pump,
             proxy,
             window: None,
-            browser: Arc::new(Mutex::new(BrowserState::default())),
-            client: None,
+            chrome: None,
+            contents: Vec::new(),
+            active: 0,
             cef_app: None,
             cef_initialized: false,
+            autoswitch_started: false,
             #[cfg(target_os = "macos")]
             pump_timer: None,
         }
@@ -90,59 +114,262 @@ impl DesktopApp {
         {
             self.pump_timer = Some(crate::mac_pump::start(Arc::clone(&self.pump)));
         }
+
+        if !self.autoswitch_started {
+            self.autoswitch_started = true;
+            if let Ok(value) = std::env::var("MANKONG_AUTOSWITCH_MS") {
+                if let Ok(interval) = value.parse::<u64>() {
+                    let proxy = self.proxy.clone();
+                    std::thread::spawn(move || loop {
+                        std::thread::sleep(std::time::Duration::from_millis(interval));
+                        if proxy.send_event(UserEvent::NextTab).is_err() {
+                            break;
+                        }
+                    });
+                }
+            }
+        }
     }
 
-    fn create_browser(&mut self) {
+    fn window_dip_size(&self) -> (f64, f64) {
         let Some(window) = self.window.as_ref() else {
-            return;
+            return (1280.0, 800.0);
         };
-
-        let parent = raw_parent(window);
         let size = window.inner_size();
         let scale = window.scale_factor();
-        let width = (size.width as f64 / scale).round().max(1.0) as i32;
-        let height = (size.height as f64 / scale).round().max(1.0) as i32;
+        (
+            (size.width as f64 / scale).max(1.0),
+            (size.height as f64 / scale).max(1.0),
+        )
+    }
 
+    fn create_panes(&mut self) {
+        if self.chrome.is_some() || !self.contents.is_empty() {
+            return;
+        }
+
+        let (width, height) = self.window_dip_size();
+        self.chrome = Some(self.create_pane(
+            CHROME_URL,
+            PaneLayout {
+                x: 0.0,
+                y: 0.0,
+                width,
+                height: CHROME_HEIGHT,
+            },
+            false,
+            None,
+        ));
+
+        let content_height = (height - CHROME_HEIGHT).max(1.0);
+        let urls = [
+            std::env::var("MANKONG_URL").unwrap_or_else(|_| "https://example.com/".to_string()),
+            CONTENT_B_URL.to_string(),
+        ];
+
+        for (index, url) in urls.iter().enumerate() {
+            let hidden = index != self.active;
+            self.contents.push(self.create_pane(
+                url,
+                PaneLayout {
+                    x: 0.0,
+                    y: CHROME_HEIGHT,
+                    width,
+                    height: content_height,
+                },
+                hidden,
+                Some(index),
+            ));
+        }
+
+        tracing::info!(
+            width,
+            height,
+            tabs = self.contents.len(),
+            "created chrome and content browsers"
+        );
+
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(800));
+            let _ = proxy.send_event(UserEvent::FocusChrome);
+        });
+    }
+
+    fn create_pane(&self, url: &str, layout: PaneLayout, hidden: bool, tab: Option<usize>) -> Pane {
+        let window = self.window.as_ref().expect("window");
+        let parent = raw_parent(window);
+
+        // CEF's SetAsChild bounds use a top-left origin; our layout values use
+        // the same convention. Native resize calls use the same origin.
         let window_info = cef::WindowInfo {
-            // Content-only: we draw our own chrome UI later.
             runtime_style: cef::RuntimeStyle::ALLOY,
             ..Default::default()
         }
         .set_as_child(
             parent,
             &cef::Rect {
-                x: 0,
-                y: 0,
-                width,
-                height,
+                x: layout.x.round() as i32,
+                y: layout.y.round() as i32,
+                width: layout.width.round().max(1.0) as i32,
+                height: layout.height.round().max(1.0) as i32,
             },
         );
 
-        let mut client = MankongClient::new(Arc::clone(&self.browser), self.proxy.clone());
-        let url =
-            std::env::var("MANKONG_URL").unwrap_or_else(|_| "https://example.com/".to_string());
-        tracing::info!(%url, parent = ?parent, "creating child CEF browser");
-        {
-            let mut state = self.browser.lock().expect("browser state poisoned");
-            state.pending_url = url.clone();
-        }
-        let url = cef::CefString::from(url.as_str());
+        let state: SharedBrowser = Arc::new(Mutex::new(BrowserState {
+            pending_url: url.to_string(),
+            hidden,
+            tab,
+            ..Default::default()
+        }));
+
+        let mut client = MankongClient::new(Arc::clone(&state), self.proxy.clone());
+        let cef_url = cef::CefString::from(url);
         let browser_settings = cef::BrowserSettings::default();
 
         cef::browser_host_create_browser(
             Some(&window_info),
             Some(&mut client),
-            Some(&url),
+            Some(&cef_url),
             Some(&browser_settings),
             None,
             None,
         );
 
-        // Keep the client alive for the lifetime of the browser. CEF may not
-        // retain it for us; dropping it would silence load/display callbacks.
-        self.client = Some(client);
+        Pane {
+            state,
+            _client: Some(client),
+        }
+    }
 
-        tracing::info!(width, height, scale, "created child CEF browser");
+    fn resize_browsers(&self) {
+        let (width, height) = self.window_dip_size();
+
+        if let Some(chrome) = self.chrome.as_ref() {
+            if let Some(browser) = chrome
+                .state
+                .lock()
+                .expect("browser state poisoned")
+                .browser
+                .as_ref()
+            {
+                crate::native_view::set_browser_bounds(
+                    browser,
+                    height,
+                    0.0,
+                    0.0,
+                    width,
+                    CHROME_HEIGHT.min(height),
+                );
+            }
+        }
+
+        let content_height = (height - CHROME_HEIGHT).max(1.0);
+        for (index, pane) in self.contents.iter().enumerate() {
+            if let Some(browser) = pane
+                .state
+                .lock()
+                .expect("browser state poisoned")
+                .browser
+                .as_ref()
+            {
+                let hidden = index != self.active;
+                crate::native_view::set_browser_bounds(
+                    browser,
+                    height,
+                    0.0,
+                    CHROME_HEIGHT,
+                    width,
+                    content_height,
+                );
+                crate::native_view::set_browser_hidden(browser, hidden);
+            }
+        }
+
+        tracing::debug!(width, height, "resized chrome and content browsers");
+    }
+
+    fn switch_content(&mut self, index: usize) {
+        if self.contents.is_empty() {
+            return;
+        }
+
+        let index = index % self.contents.len();
+        if index == self.active {
+            return;
+        }
+
+        let (width, height) = self.window_dip_size();
+        let content_height = (height - CHROME_HEIGHT).max(1.0);
+
+        for (i, pane) in self.contents.iter().enumerate() {
+            let hidden = i != index;
+            pane.state.lock().expect("browser state poisoned").hidden = hidden;
+
+            if let Some(browser) = pane
+                .state
+                .lock()
+                .expect("browser state poisoned")
+                .browser
+                .as_ref()
+            {
+                tracing::trace!(tab = i, hidden, "apply tab visibility");
+                if hidden {
+                    crate::native_view::set_browser_hidden(browser, true);
+                } else {
+                    crate::native_view::set_browser_bounds(
+                        browser,
+                        height,
+                        0.0,
+                        CHROME_HEIGHT,
+                        width,
+                        content_height,
+                    );
+                    crate::native_view::set_browser_hidden(browser, false);
+                    if let Some(host) = browser.host() {
+                        host.set_focus(1);
+                    }
+                }
+            }
+        }
+
+        self.active = index;
+        let title = self.contents[index]
+            .state
+            .lock()
+            .expect("browser state poisoned")
+            .title
+            .clone();
+        if let Some(window) = self.window.as_ref() {
+            window.set_title(if title.is_empty() { "Mankong" } else { &title });
+        }
+        tracing::info!(tab = index, "switched content tab");
+    }
+
+    fn close_all_browsers(&self) {
+        for pane in self.chrome.iter().chain(self.contents.iter()) {
+            if let Some(browser) = pane
+                .state
+                .lock()
+                .expect("browser state poisoned")
+                .browser
+                .as_ref()
+            {
+                if let Some(host) = browser.host() {
+                    host.close_browser(1);
+                }
+            }
+        }
+    }
+
+    fn any_browser_open(&self) -> bool {
+        self.chrome.iter().chain(self.contents.iter()).any(|pane| {
+            pane.state
+                .lock()
+                .expect("browser state poisoned")
+                .browser
+                .is_some()
+        })
     }
 }
 
@@ -176,25 +403,11 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
     ) {
         match event {
             WindowEvent::CloseRequested => {
-                if let Some(browser) = self
-                    .browser
-                    .lock()
-                    .expect("browser state poisoned")
-                    .browser
-                    .as_ref()
-                {
-                    if let Some(host) = browser.host() {
-                        host.close_browser(1);
-                    }
-                }
+                self.close_all_browsers();
                 event_loop.exit();
             }
-            WindowEvent::Resized(size) => {
-                // A4 will resize the native child window and notify CEF.
-                tracing::debug!(?size, "window resized (child resize pending)");
-            }
-            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                tracing::debug!(scale_factor, "scale factor changed");
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                self.resize_browsers();
             }
             WindowEvent::RedrawRequested => {}
             _ => {}
@@ -205,15 +418,42 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
         match event {
             UserEvent::CefReady => {
                 tracing::info!("CEF context ready");
-                self.create_browser();
+                self.create_panes();
             }
             UserEvent::CefWake => {}
-            UserEvent::Title(title) => {
-                if let Some(window) = self.window.as_ref() {
-                    window.set_title(&title);
+            UserEvent::Title { tab, title } => {
+                tracing::debug!(tab, active = self.active, %title, "title event");
+                if tab == self.active {
+                    if let Some(window) = self.window.as_ref() {
+                        window.set_title(&title);
+                    }
                 }
             }
             UserEvent::LoadEnd => tracing::info!("load finished"),
+            UserEvent::NextTab => {
+                let next = (self.active + 1) % self.contents.len().max(1);
+                self.switch_content(next);
+            }
+            UserEvent::FocusChrome => {
+                if let Some(chrome) = self.chrome.as_ref() {
+                    if let Some(browser) = chrome
+                        .state
+                        .lock()
+                        .expect("browser state poisoned")
+                        .browser
+                        .as_ref()
+                    {
+                        if let Some(host) = browser.host() {
+                            host.set_focus(1);
+                        }
+                        if let Some(frame) = browser.main_frame() {
+                            let script =
+                                CefString::from("document.querySelector('input')?.focus()");
+                            frame.execute_java_script(Some(&script), None, 0);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -256,12 +496,7 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
             crate::mac_pump::stop(&timer);
         }
 
-        let browser_open = self
-            .browser
-            .lock()
-            .expect("browser state poisoned")
-            .browser
-            .is_some();
+        let browser_open = self.any_browser_open();
 
         if self.cef_initialized && !browser_open {
             cef::shutdown();
@@ -314,9 +549,7 @@ fn raw_parent(window: &Window) -> cef::sys::cef_window_handle_t {
 
     match window.window_handle().expect("window handle").as_raw() {
         RawWindowHandle::Xlib(handle) => handle.window as cef::sys::cef_window_handle_t,
-        RawWindowHandle::Wayland(_) => {
-            panic!("CEF windowed mode requires X11/XWayland on Linux")
-        }
+        RawWindowHandle::Wayland(_) => panic!("CEF windowed mode requires X11/XWayland on Linux"),
         other => panic!("unsupported Linux raw window handle: {other:?}"),
     }
 }

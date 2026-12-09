@@ -9,17 +9,19 @@
 
 ## 1. 结论
 
-**A1/A2 在 macOS arm64 上通过首轮验收。**
+**A1/A2/A4/A5 在 macOS arm64 上通过首轮验收。**
 
-- winit 窗口 + 一个 child CEF browser 正常创建。
-- `example.com` 加载成功（HTTP 200），页面正常渲染。
+- winit 窗口 + chrome browser + 两个 content browser 正常创建。
+- chrome 在顶部（88 DIP），内容在下方；切换标签显示/隐藏正常，窗口标题跟随 active tab。
+- `example.com` / 本地 data 页均加载成功。
+- 窗口 resize（AppleScript 改到 1000×700）后，chrome/content 子视图同步缩放。
 - external message pump 稳定，无 winit 重入 panic。
-- 空闲 CPU：主进程 **3.7%**，全部 helper 合计约 **4.0%**（< 5%）。
-- 主进程 RSS **186 MB**；全部进程约 **680 MB**。
+- 空闲 CPU：主进程 **4.2%**，含 helper 约 **4.7%**（< 5%）。
+- 主进程 RSS **190 MB**；全部进程约 **830 MB**（3 个 CEF browser）。
 - `.app` bundle 体积 **339 MB**。
 - 首轮构建（含 CEF C++ wrapper）约 **1 分 33 秒**（CEF 二进制已缓存）。
 
-截图证据：`target/bundle/mankong-desktop.app` 运行后显示 Example Domain。
+截图证据：`target/bundle/mankong-desktop.app` 运行后显示 chrome 条 + Example Domain / Tab B。
 
 ---
 
@@ -134,6 +136,24 @@ settings.cache_path = ".../target/cef-profile";
 - `browser_host_create_browser` 之后要自己持有 `Client`，否则后续 load/display 回调可能丢失。
 - `EventLoopProxy` 回调只用于 UI 状态更新，不用于泵 CEF。
 
+### 2.9 A4：resize / DPI
+
+- winit 的 content view 是 **flipped**（top-left origin）；CEF `SetAsChild` 的 bounds 与 `NSView setFrame:` 在本项目里都按 top-left 使用，**不要**再做 bottom-left 转换。
+- resize 时对每个 CEF child view 调 `setFrame:`，再调 `CefBrowserHost::was_resized()`。
+- 实测：AppleScript 把窗口从 1280×800 改到 1000×700，chrome 与内容区都正确缩放。
+- DPI/Retina：bounds 使用 DIP（`inner_size / scale_factor`）；mach-o 的 `scale_factor=2.0` 下显示正常。
+
+### 2.10 A5：chrome + content + 标签切换
+
+- 一个窗口内创建 3 个 CEF browser：
+  - chrome：`y=0, height=88`，加载本地 `data:` 占位 UI（含地址栏 input）；
+  - content A：`y=88`，`example.com`；
+  - content B：`y=88`，本地 data 页（Tab B）。
+- 切换用 `was_hidden(1/0)` + `NSView setHidden:`；active view 恢复到 `x=0`，非 active 隐藏。
+- 窗口标题跟随 active content：`BrowserState.tab` 区分 chrome（None）与 content（Some(index)），只接受 active tab 的 title 事件。
+- 实测：autoswitch（`MANKONG_AUTOSWITCH_MS`）每 3–5 秒切换，窗口标题与内容在 Example Domain / Tab B 之间正确切换。
+- IME：chrome input 与 content input 都存在，`FocusChrome` 会聚焦地址栏；但自动化 macOS 输入法不可靠，**IME 组合输入仍需人工验证**。日志里出现过 `IMKCFRunLoopWakeUpReliable` 警告，说明 IME 路径已接通，但不能据此判定通过。
+
 ---
 
 ## 3. 当前代码结构
@@ -141,11 +161,12 @@ settings.cache_path = ".../target/cef-profile";
 ```
 apps/desktop/
 ├─ src/main.rs          # helper 分支、CEF 初始化、winit 入口
-├─ src/app.rs           # DesktopApp、窗口、child browser、生命周期
+├─ src/app.rs           # DesktopApp、chrome/content panes、标签切换、生命周期
 ├─ src/cef_app.rs       # CefApp + BrowserProcessHandler + 命令行开关
 ├─ src/cef_client.rs    # Client / LifeSpan / Load / Display handlers
 ├─ src/mac_app.rs       # NSApplication CefAppProtocol shim + sendEvent swizzle
 ├─ src/mac_pump.rs      # CFRunLoopTimer 泵
+├─ src/native_view.rs   # child NSView bounds / hidden
 ├─ src/pump.rs          # 泵调度、防 busy-loop、idle 兜底
 ├─ src/bin/mankong-helper.rs   # macOS helper 进程
 └─ src/bin/mankong-bundle.rs   # 本地 .app 打包器
@@ -169,17 +190,24 @@ target/bundle/mankong-desktop.app/Contents/MacOS/mankong-desktop
 RUST_LOG=info target/bundle/mankong-desktop.app/Contents/MacOS/mankong-desktop
 ```
 
+标签切换测试：
+
+```bash
+MANKONG_AUTOSWITCH_MS=3000 RUST_LOG=info target/bundle/mankong-desktop.app/Contents/MacOS/mankong-desktop
+```
+
 ---
 
 ## 4. 未完成 / 下一步
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| A4 窗口 resize / DPI | 未做 | 当前 child browser 固定初始 bounds；resize 需改原生子窗口并通知 CEF |
-| A5 chrome + content 双 browser | 未做 | 下一步 |
+| A4 窗口 resize / DPI | ✅ macOS | AppleScript resize 到 1000×700 验证 |
+| A5 chrome + content + 切换 | ✅ macOS（IME 待人工） | 3 个 browser、active tab 标题跟随 |
+| IME 组合输入 | 待人工 | 地址栏/内容 input 已具备；自动化不可靠 |
 | HTTPS 首次连接失败 | 观察 | `ERR_CONNECTION_CLOSED` 后重试成功；需排查代理/网络/证书路径 |
-| 总内存 ~680MB | 观察 | CEF 基线成本；后续做标签丢弃/进程计数 |
+| 总内存 ~830MB | 观察 | 3 个 browser；后续做标签丢弃/进程计数 |
 | release keychain | 未验 | 目前 debug 用 mock keychain |
 | Windows/Linux | 未验 | Gate B 尚未开始 |
 
-建议下一步：**A4 + A5**，然后进入 C1（CDP session）。
+建议下一步：进入 **C1（CDP session）**；同时找时间人工验 IME。Windows/Linux 的 A4/A5 与 Gate B 仍待做。

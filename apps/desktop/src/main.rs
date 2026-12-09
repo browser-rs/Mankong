@@ -15,6 +15,7 @@ mod cef_client;
 mod mac_app;
 #[cfg(target_os = "macos")]
 mod mac_pump;
+mod native_view;
 mod pump;
 
 use tracing_subscriber::EnvFilter;
@@ -26,8 +27,10 @@ use cef::ImplCommandLine;
 pub enum UserEvent {
     CefReady,
     CefWake,
-    Title(String),
+    Title { tab: usize, title: String },
     LoadEnd,
+    NextTab,
+    FocusChrome,
 }
 
 fn main() {

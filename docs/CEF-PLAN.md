@@ -166,6 +166,8 @@ winit 原生窗口（自绘标题栏/圆角/阴影）
 
 窗口缩放时同步所有 child browser 的 `bounds`；macOS 注意 `scale_factor`（Retina），Windows 注意 DPI 变化，Linux 注意 X11 坐标。
 
+> Phase 0 实测：winit 的 macOS content view 是 **flipped**（top-left origin）。`SetAsChild` 的 bounds 与 `NSView setFrame:` 都按 top-left 使用，**不要**再做 bottom-left 转换；否则 chrome 条会跑到窗口底部。
+
 ### 3.3 Profile / 会话隔离
 
 这是 B 路线相对 A 的最大优势之一。
