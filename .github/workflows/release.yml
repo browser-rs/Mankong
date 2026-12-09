@@ -83,7 +83,13 @@ jobs:
         run: choco install ninja --no-progress -y
 
       - name: Build release bundle
-        run: cargo run --release --bin mankong-bundle -- --release mankong-desktop target/bundle
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            CEF_LIB="$(find "$CEF_PATH" -name libcef.so | head -1)"
+            export LD_LIBRARY_PATH="$(dirname "$CEF_LIB"):$PWD/target/release:${LD_LIBRARY_PATH:-}"
+          fi
+          cargo run --release --bin mankong-bundle -- --release mankong-desktop target/bundle
 
       - name: Package
         shell: bash
