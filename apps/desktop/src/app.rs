@@ -6,6 +6,7 @@
 use std::sync::{Arc, Mutex};
 
 use cef::*;
+use serde_json::json;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
@@ -46,6 +47,7 @@ pub struct DesktopApp {
     active: usize,
     cef_app: Option<cef::App>,
     cef_initialized: bool,
+    runtime: tokio::runtime::Runtime,
     autoswitch_started: bool,
     #[cfg(target_os = "macos")]
     pump_timer: Option<core_foundation::runloop::CFRunLoopTimer>,
@@ -63,6 +65,10 @@ impl DesktopApp {
             active: 0,
             cef_app: None,
             cef_initialized: false,
+            runtime: tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .expect("failed to create tokio runtime"),
             autoswitch_started: false,
             #[cfg(target_os = "macos")]
             pump_timer: None,
@@ -194,6 +200,14 @@ impl DesktopApp {
             std::thread::sleep(std::time::Duration::from_millis(800));
             let _ = proxy.send_event(UserEvent::FocusChrome);
         });
+
+        if std::env::var("MANKONG_CDP_SMOKE").is_ok() {
+            let proxy = self.proxy.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(2500));
+                let _ = proxy.send_event(UserEvent::CdpSmoke);
+            });
+        }
     }
 
     fn create_pane(&self, url: &str, layout: PaneLayout, hidden: bool, tab: Option<usize>) -> Pane {
@@ -220,6 +234,7 @@ impl DesktopApp {
             pending_url: url.to_string(),
             hidden,
             tab,
+            cdp_runtime: Some(self.runtime.handle().clone()),
             ..Default::default()
         }));
 
@@ -453,6 +468,61 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
                         }
                     }
                 }
+            }
+            UserEvent::CdpSmoke => {
+                let session = self.contents.first().and_then(|pane| {
+                    pane.state
+                        .lock()
+                        .expect("browser state poisoned")
+                        .cdp
+                        .as_ref()
+                        .map(|binding| binding.session.clone())
+                });
+
+                let Some(session) = session else {
+                    tracing::warn!("CDP smoke: no content session yet");
+                    return;
+                };
+
+                self.runtime.spawn(async move {
+                    match session
+                        .send(
+                            "Runtime.evaluate",
+                            json!({ "expression": "1+1", "returnByValue": true }),
+                        )
+                        .await
+                    {
+                        Ok(value) => tracing::info!(?value, "CDP smoke: 1+1"),
+                        Err(error) => tracing::warn!(%error, "CDP smoke: 1+1 failed"),
+                    }
+
+                    match session
+                        .send("Page.captureScreenshot", json!({ "format": "png" }))
+                        .await
+                    {
+                        Ok(value) => tracing::info!(
+                            bytes = value
+                                .get("data")
+                                .and_then(|data| data.as_str())
+                                .map(str::len)
+                                .unwrap_or(0),
+                            "CDP smoke: screenshot"
+                        ),
+                        Err(error) => tracing::warn!(%error, "CDP smoke: screenshot failed"),
+                    }
+
+                    match session.send("Accessibility.getFullAXTree", json!({})).await {
+                        Ok(value) => tracing::info!(
+                            nodes = value
+                                .get("nodes")
+                                .and_then(|nodes| nodes.as_array())
+                                .map(Vec::len)
+                                .unwrap_or(0),
+                            "CDP smoke: AX tree"
+                        ),
+                        Err(error) => tracing::warn!(%error, "CDP smoke: AX tree failed"),
+                    }
+                });
             }
         }
     }

@@ -20,6 +20,10 @@ pub struct BrowserState {
     pub hidden: bool,
     /// `Some(index)` for content tabs, `None` for the chrome UI browser.
     pub tab: Option<usize>,
+    /// Runtime used to spawn the CDP actor when the browser is created.
+    pub cdp_runtime: Option<tokio::runtime::Handle>,
+    /// Keeps the CDP observer/registration alive on the UI side.
+    pub cdp: Option<mk_host_cef::CdpBinding>,
 }
 
 pub type SharedBrowser = Arc<Mutex<BrowserState>>;
@@ -71,10 +75,16 @@ wrap_life_span_handler! {
                     .unwrap_or_default();
                 tracing::info!(?handle, %runtime_style, "browser created");
 
-                let pending_url = {
+                let (pending_url, hidden, tab, runtime) = {
                     let state = self.state.lock().expect("browser state poisoned");
-                    state.pending_url.clone()
+                    (
+                        state.pending_url.clone(),
+                        state.hidden,
+                        state.tab,
+                        state.cdp_runtime.clone(),
+                    )
                 };
+
                 if !pending_url.is_empty() {
                     if let Some(frame) = browser.main_frame() {
                         let url = CefString::from(pending_url.as_str());
@@ -83,19 +93,33 @@ wrap_life_span_handler! {
                     }
                 }
 
+                if hidden {
+                    crate::native_view::set_browser_hidden(browser, true);
+                }
+
+                if let Some(runtime) = runtime {
+                    match mk_host_cef::CdpSession::attach(browser, &runtime, tab) {
+                        Ok(binding) => {
+                            let session = binding.session.clone();
+                            self.state
+                                .lock()
+                                .expect("browser state poisoned")
+                                .cdp = Some(binding);
+                            runtime.spawn(async move {
+                                session.enable_default_domains().await;
+                            });
+                            tracing::info!(?tab, "CDP session attached");
+                        }
+                        Err(error) => {
+                            tracing::warn!(?tab, %error, "failed to attach CDP session");
+                        }
+                    }
+                }
+
                 self.state
                     .lock()
                     .expect("browser state poisoned")
                     .browser = Some(browser.clone());
-
-                let hidden = self
-                    .state
-                    .lock()
-                    .expect("browser state poisoned")
-                    .hidden;
-                if hidden {
-                    crate::native_view::set_browser_hidden(browser, true);
-                }
             }
         }
 
@@ -105,10 +129,9 @@ wrap_life_span_handler! {
         }
 
         fn on_before_close(&self, _browser: Option<&mut Browser>) {
-            self.state
-                .lock()
-                .expect("browser state poisoned")
-                .browser = None;
+            let mut state = self.state.lock().expect("browser state poisoned");
+            state.browser = None;
+            state.cdp = None;
         }
     }
 }

@@ -9,4 +9,3 @@ description = "Page observation/action protocol for Mankong"
 [dependencies]
 mk-proto = { path = "../mk-proto" }
 serde.workspace = true
-serde_json.workspace = true

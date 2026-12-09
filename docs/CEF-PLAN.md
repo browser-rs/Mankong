@@ -208,13 +208,14 @@ winit 原生窗口（自绘标题栏/圆角/阴影）
 
 ### 4.1 会话封装
 
-raw `cef-rs` 提供 CEF 的 `DevToolsMessageObserver` 包装（`wrap_dev_tools_message_observer!`）和底层 `send_dev_tools_message`；需要在 `mk-host-cef` 里补一层安全封装：
+cef-rs 156 已经提供安全包装：`BrowserHost::send_dev_tools_message`、`add_dev_tools_message_observer`、`wrap_dev_tools_message_observer!`。Phase 0 实测**不需要 raw 指针**，也暂不需要 `cdp_raw.rs`：
 
-- 每个 `BrowserHost` 注册一个 observer，接收 `on_dev_tools_message` / `on_dev_tools_method_result` / `on_dev_tools_event`。
-- 发送端把 JSON-RPC 请求投递到 CEF UI 线程，调用 `send_dev_tools_message`；返回结果通过 observer 匹配 request id。
+- 每个 `BrowserHost` 注册一个 observer，接收 `on_dev_tools_method_result` / `on_dev_tools_event` / `on_dev_tools_agent_detached`。
+- observer 回调只拷贝 bytes 并投递到 tokio channel；`CdpSession` actor 持有 pending map、超时和事件广播。
+- 发送端用 `cef::post_task(ThreadId::UI, …)` 回到 CEF UI 线程，再调用 `send_dev_tools_message`。
 - 不要依赖远程调试端口；发布版不开放 `--remote-debugging-port`。需要调试时用 pipe 或仅开发构建。
-- **unsafe 收口**：所有 raw 调用放进 `mk-host-cef/src/cdp_raw.rs`，每个 `unsafe` 块写 `// SAFETY:`，明确三条生命周期假设：① browser 在调用期间存活；② 调用发生在 CEF UI thread；③ 回调里的 message 指针只在回调期间有效，必须立即拷贝。
 - `send_dev_tools_message` 的返回只表示“是否入队”，不代表执行成功；真正的结果以 observer 的 method_result 为准。
+- 若未来 cef-rs 缺某个方法，再把 raw 调用收口到 `mk-host-cef/src/cdp_raw.rs`，每个 `unsafe` 写 `// SAFETY:`。
 
 建议封装：
 

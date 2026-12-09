@@ -31,6 +31,7 @@ pub enum UserEvent {
     LoadEnd,
     NextTab,
     FocusChrome,
+    CdpSmoke,
 }
 
 fn main() {

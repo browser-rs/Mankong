@@ -13,7 +13,7 @@
 
 ## 当前状态
 
-**A1/A2/A4/A5 已在 macOS arm64 通过首轮验收**：winit 窗口 + chrome browser + 两个 content browser + external pump，`example.com` / Tab B 正常渲染与切换；窗口 resize 联动；空闲 CPU 约 4.2%（主进程）/ 4.7%（含 helper），主进程 RSS 约 190MB，bundle 约 339MB。IME 组合输入仍需人工验证。
+**A1/A2/A4/A5 + C1 已在 macOS arm64 通过首轮验收**：winit 窗口 + chrome browser + 两个 content browser + external pump；窗口 resize；标签切换；CDP session（`Runtime.evaluate` / `Page.captureScreenshot` / `Accessibility.getFullAXTree`）均通。空闲 CPU 约 4.2%（主进程）/ 4.7%（含 helper），主进程 RSS 约 190MB，bundle 约 339MB。IME 组合输入仍需人工验证。
 
 已搭好最小工作区：
 

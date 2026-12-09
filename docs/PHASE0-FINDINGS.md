@@ -154,6 +154,22 @@ settings.cache_path = ".../target/cef-profile";
 - 实测：autoswitch（`MANKONG_AUTOSWITCH_MS`）每 3–5 秒切换，窗口标题与内容在 Example Domain / Tab B 之间正确切换。
 - IME：chrome input 与 content input 都存在，`FocusChrome` 会聚焦地址栏；但自动化 macOS 输入法不可靠，**IME 组合输入仍需人工验证**。日志里出现过 `IMKCFRunLoopWakeUpReliable` 警告，说明 IME 路径已接通，但不能据此判定通过。
 
+### 2.11 C1：CDP session
+
+- cef-rs 156 **已经有安全包装**：`BrowserHost::send_dev_tools_message`、`add_dev_tools_message_observer`；不需要 raw 指针，也暂时不需要 `cdp_raw.rs`。
+- `mk-host-cef/src/cdp.rs`：
+  - `CdpSession::attach(browser, runtime, tab)` 注册 `DevToolsMessageObserver`；
+  - observer 回调只把 bytes 投递到 tokio channel；
+  - actor 持有 pending map / 超时 / 广播事件；
+  - 发送通过 `cef::post_task(ThreadId::UI, …)` 回到 CEF UI 线程；
+  - 默认启用 `Page` / `Runtime` / `DOM` / `Accessibility` / `Network` / `Log`。
+- 实测（`MANKONG_CDP_SMOKE=1`）：
+  - `Runtime.evaluate("1+1")` → `{"result":{"type":"number","value":2}}`
+  - `Page.captureScreenshot` → base64 长度 **245,488**（约 180KB PNG）
+  - `Accessibility.getFullAXTree` → **38** 个节点
+- 注意：`on_dev_tools_method_result` 的 `result` 是 **result 字典**，不是完整 JSON-RPC 响应；事件回调给的是 `params`。
+- 3 个 browser 的 CDP session 都已 attach；chrome 的 `tab=None`，内容页 `Some(index)`。
+
 ---
 
 ## 3. 当前代码结构
@@ -170,6 +186,9 @@ apps/desktop/
 ├─ src/pump.rs          # 泵调度、防 busy-loop、idle 兜底
 ├─ src/bin/mankong-helper.rs   # macOS helper 进程
 └─ src/bin/mankong-bundle.rs   # 本地 .app 打包器
+
+crates/mk-host-cef/
+└─ src/cdp.rs           # DevTools observer + CdpSession actor
 ```
 
 打包：
@@ -204,10 +223,11 @@ MANKONG_AUTOSWITCH_MS=3000 RUST_LOG=info target/bundle/mankong-desktop.app/Conte
 |---|---|---|
 | A4 窗口 resize / DPI | ✅ macOS | AppleScript resize 到 1000×700 验证 |
 | A5 chrome + content + 切换 | ✅ macOS（IME 待人工） | 3 个 browser、active tab 标题跟随 |
+| C1 CDP session | ✅ macOS | 1+1 / screenshot / AX tree 均通 |
 | IME 组合输入 | 待人工 | 地址栏/内容 input 已具备；自动化不可靠 |
 | HTTPS 首次连接失败 | 观察 | `ERR_CONNECTION_CLOSED` 后重试成功；需排查代理/网络/证书路径 |
 | 总内存 ~830MB | 观察 | 3 个 browser；后续做标签丢弃/进程计数 |
 | release keychain | 未验 | 目前 debug 用 mock keychain |
 | Windows/Linux | 未验 | Gate B 尚未开始 |
 
-建议下一步：进入 **C1（CDP session）**；同时找时间人工验 IME。Windows/Linux 的 A4/A5 与 Gate B 仍待做。
+建议下一步：进入 **C2/C3（结构化观测 + 动作/核验）**；同时找时间人工验 IME。Windows/Linux 的 A4/A5 与 Gate B 仍待做。

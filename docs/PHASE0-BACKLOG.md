@@ -13,7 +13,8 @@
 | A3 macOS 嵌入 | ✅ 初步 | `NSApplication` shim + child NSView 渲染正常 |
 | A4 resize/DPI | ✅ macOS | AppleScript 1000×700，chrome/content 同步 |
 | A5 双 browser/IME | ✅ macOS（IME 待人工） | chrome + 2 content，切换/标题跟随 |
-| C1 CDP | ⬜ | 下一步 |
+| C1 CDP | ✅ macOS | 1+1 / screenshot / AX tree 均通 |
+| C2/C3 观测/动作 | ⬜ | 下一步 |
 | B1–B4 | ⬜ | 尚未开始 |
 
 详见 [`PHASE0-FINDINGS.md`](./PHASE0-FINDINGS.md)。

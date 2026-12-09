@@ -1,5 +1,7 @@
 # 消息循环与 CDP 封装设计（B 方案）
 
+> **2026-12-09 实测更新**：cef-rs 156 已提供 `BrowserHost::send_dev_tools_message` 和 `add_dev_tools_message_observer` 的安全包装，Phase 0 不需要 raw `cdp_raw.rs`。实际实现见 `crates/mk-host-cef/src/cdp.rs`；本文的 raw 边界保留为“未来缺方法时的兜底”。
+>
 > 范围：`apps/desktop`（winit）+ `mk-host-cef`（CEF/CDP）+ `mk-page`（观测/动作）。
 > 目标：把 Phase 0 里风险最高的两块——**CEF/winit 消息泵** 与 **CDP 会话层**——设计到可以直接写代码的程度。
 > 关联：`docs/CEF-PLAN.md`、`docs/PHASE0-BACKLOG.md`（A2、C1）。
@@ -361,11 +363,11 @@ pub enum Verdict { Verified { changes: Vec<String> }, Unchanged, Diverged { reas
 
 ## 9. 落地顺序
 
-1. `cdp_raw.rs` + observer + `send("Runtime.evaluate","1+1")`。
-2. `Page.enable` + `Page.captureScreenshot`。
-3. `Accessibility.getFullAXTree` + 观测 JSON。
-4. `Input.dispatchMouseEvent` + 点击 fixture。
-5. 动作前后 diff + verdict。
+1. `CdpSession` + observer + `send("Runtime.evaluate","1+1")`。✅ 已完成
+2. `Page.enable` + `Page.captureScreenshot`。✅ 已完成
+3. `Accessibility.getFullAXTree` + 观测 JSON。✅ 已完成
+4. `Input.dispatchMouseEvent` + 点击 fixture。⬜ 下一步（C3）
+5. 动作前后 diff + verdict。⬜
 6. 再接 `mk-page` / `mk-tools` / Agent loop。
 
 > 在 `1+1`、截图、AX 树、点击核验四件事都稳定前，不要开始写标签栏/Agent UI。
