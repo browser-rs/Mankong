@@ -353,6 +353,9 @@ Phase 0 的 Agent 面板做成了**右侧独立 CEF browser**，不是覆盖在�
 - macOS 最低版本 **26.0**：`.cargo/config.toml` 设置 `MACOSX_DEPLOYMENT_TARGET=26.0`，`mankong-bundle` 会把 `Info.plist` 的 `LSMinimumSystemVersion` 改成 26.0。
 - **状态**：Windows/Linux 目前只保证 CI 编译；尚未 runtime 验证。Windows CEF sandbox/bootstrap（Gate B）仍未实现。
 - Linux 只支持 X11/XWayland；Wayland 窗口化会 panic；x64 与 arm64 都已在 CI 矩阵中。
+- CI 实测（run 48313952626）：macOS 26 arm64、Windows x64/arm64、Linux 22.04/24.04 x64、Linux 24.04 arm64 全部通过。
+- Release 实测（run 48313989476）：macOS arm64、Windows x64/arm64、Linux x64/arm64 五个 release 包全部构建成功；未签名/未公证。
+- macOS arm64 runner 偶发容量不足（`job was not acquired`），重试即可；Linux arm64 release bundler 需要把 `libcef.so` 放进 `LD_LIBRARY_PATH`，workflow 已处理。
 
 ---
 

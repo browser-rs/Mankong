@@ -88,7 +88,9 @@ packages/chrome-ui  React chrome + right-side Agent panel (?view=agent)
 - `native_view.rs` implements macOS `NSView setFrame`/`setHidden`, Windows `SetWindowPos`/`ShowWindow`, Linux X11 `XMoveResizeWindow`/`XMapWindow`/`XUnmapWindow`. Linux requires X11/XWayland; Wayland windowed mode is not supported.
 - Windows child bounds are multiplied by `scale_factor`; macOS/Linux use DIP/X11 coordinates.
 - `mankong-bundle` cfg-dispatches to `build_util::mac` / `build_util::win` / `build_util::linux`.
-- **Windows CEF sandbox/bootstrap (Gate B) is not implemented.** Do not claim Windows is production-safe.
+- Windows CEF sandbox/bootstrap (Gate B) is not implemented. Do not claim Windows is production-safe.
+- macOS 26 arm64 hosted runners are capacity-constrained; `The job was not acquired by Runner` is infra, not a code failure. Retry the job.
+- Linux release bundling needs `libcef.so` on `LD_LIBRARY_PATH`; the release workflow resolves it from `CEF_PATH`.
 - CI is `.github/workflows/ci.yml`: macOS 26 arm64, Windows x64/arm64, Ubuntu 22.04/24.04 x64 + 24.04 arm64. CEF is cached in `.cef` through `CEF_PATH`; first run downloads ~1 GB per platform.
 - CI's quality job rebuilds `packages/chrome-ui` and fails if committed `dist/` is stale. Always rerun `bun run build` after UI edits.
 - Release is `.github/workflows/release.yml` on `v*` tags / manual dispatch: builds `--release` bundles for macOS arm64, Windows x64/arm64, Linux x64/arm64 and attaches them to the GitHub Release. Artifacts are unsigned; signing/notarization is still pending.
