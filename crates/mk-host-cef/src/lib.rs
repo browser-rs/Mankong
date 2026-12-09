@@ -7,4 +7,4 @@ mod cdp;
 mod page;
 
 pub use cdp::{CdpBinding, CdpError, CdpEvent, CdpSession};
-pub use page::{act, observe};
+pub use page::{act, observe, PageSession};

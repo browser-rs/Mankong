@@ -93,6 +93,17 @@ impl CdpSession {
 
     /// Send one CDP method call and await its result.
     pub async fn send(&self, method: &str, params: Value) -> Result<Value, CdpError> {
+        self.send_with_timeout(method, params, Duration::from_secs(10))
+            .await
+    }
+
+    /// Send one CDP method call with an explicit timeout.
+    pub async fn send_with_timeout(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, CdpError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (reply_tx, reply_rx) = oneshot::channel();
 
@@ -105,7 +116,7 @@ impl CdpSession {
             })
             .map_err(|_| CdpError::Closed)?;
 
-        match tokio::time::timeout(Duration::from_secs(5), reply_rx).await {
+        match tokio::time::timeout(timeout, reply_rx).await {
             Ok(Ok(result)) => result,
             Ok(Err(_)) => Err(CdpError::Closed),
             Err(_) => {

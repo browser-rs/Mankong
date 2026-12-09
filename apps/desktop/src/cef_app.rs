@@ -58,6 +58,9 @@ wrap_app! {
                     command_line.append_switch(Some(&CefString::from(
                         "disable-background-networking",
                     )));
+                    // CI/headless-ish macOS sessions can have an unstable GPU
+                    // process; software compositing is the stable dev default.
+                    command_line.append_switch(Some(&CefString::from("disable-gpu")));
                 }
             }
         }

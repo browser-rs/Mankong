@@ -24,6 +24,8 @@ pub struct BrowserState {
     pub cdp_runtime: Option<tokio::runtime::Handle>,
     /// Keeps the CDP observer/registration alive on the UI side.
     pub cdp: Option<mk_host_cef::CdpBinding>,
+    /// Persistent page session: stable refs, epoch, observation cache.
+    pub cdp_page: Option<Arc<mk_host_cef::PageSession>>,
 }
 
 pub type SharedBrowser = Arc<Mutex<BrowserState>>;
@@ -101,10 +103,12 @@ wrap_life_span_handler! {
                     match mk_host_cef::CdpSession::attach(browser, &runtime, tab) {
                         Ok(binding) => {
                             let session = binding.session.clone();
-                            self.state
-                                .lock()
-                                .expect("browser state poisoned")
-                                .cdp = Some(binding);
+                            let page = Arc::new(mk_host_cef::PageSession::new(session.clone()));
+                            {
+                                let mut state = self.state.lock().expect("browser state poisoned");
+                                state.cdp = Some(binding);
+                                state.cdp_page = Some(page);
+                            }
                             runtime.spawn(async move {
                                 session.enable_default_domains().await;
                             });
@@ -132,6 +136,7 @@ wrap_life_span_handler! {
             let mut state = self.state.lock().expect("browser state poisoned");
             state.browser = None;
             state.cdp = None;
+            state.cdp_page = None;
         }
     }
 }

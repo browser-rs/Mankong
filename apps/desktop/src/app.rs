@@ -470,19 +470,19 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
                 }
             }
             UserEvent::CdpSmoke => {
-                let session = self.contents.first().and_then(|pane| {
+                let page = self.contents.first().and_then(|pane| {
                     pane.state
                         .lock()
                         .expect("browser state poisoned")
-                        .cdp
-                        .as_ref()
-                        .map(|binding| binding.session.clone())
+                        .cdp_page
+                        .clone()
                 });
 
-                let Some(session) = session else {
-                    tracing::warn!("CDP smoke: no content session yet");
+                let Some(page) = page else {
+                    tracing::warn!("CDP smoke: no content page session yet");
                     return;
                 };
+                let session = page.cdp().clone();
 
                 self.runtime.spawn(async move {
                     match session
@@ -494,21 +494,6 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
                     {
                         Ok(value) => tracing::info!(?value, "CDP smoke: 1+1"),
                         Err(error) => tracing::warn!(%error, "CDP smoke: 1+1 failed"),
-                    }
-
-                    match session
-                        .send("Page.captureScreenshot", json!({ "format": "png" }))
-                        .await
-                    {
-                        Ok(value) => tracing::info!(
-                            bytes = value
-                                .get("data")
-                                .and_then(|data| data.as_str())
-                                .map(str::len)
-                                .unwrap_or(0),
-                            "CDP smoke: screenshot"
-                        ),
-                        Err(error) => tracing::warn!(%error, "CDP smoke: screenshot failed"),
                     }
 
                     match session.send("Accessibility.getFullAXTree", json!({})).await {
@@ -523,29 +508,82 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
                         Err(error) => tracing::warn!(%error, "CDP smoke: AX tree failed"),
                     }
 
-                    match mk_host_cef::observe(&session).await {
+                    match page.observe().await {
                         Ok(observation) => {
                             tracing::info!(
                                 url = %observation.url,
+                                epoch = observation.epoch,
                                 elements = observation.elements.len(),
                                 text_len = observation.text.len(),
+                                ax = observation.ax.len(),
                                 "CDP smoke: observe"
                             );
 
-                            if let Some(link) = observation
+                            let first_ref = observation
                                 .elements
-                                .iter()
-                                .find(|element| element.tag == "a")
-                            {
+                                .first()
+                                .map(|element| element.reference.clone());
+
+                            // Observe again: refs must be stable within the same document.
+                            let second = page.observe().await;
+                            if let (Ok(second), Some(first_ref)) = (&second, &first_ref) {
+                                if let Some(second_first) = second.elements.first() {
+                                    tracing::info!(
+                                        first = ?first_ref,
+                                        second = ?second_first.reference,
+                                        stable = first_ref == &second_first.reference,
+                                        "CDP smoke: ref stability"
+                                    );
+                                }
+                            }
+
+                            let cache_start = std::time::Instant::now();
+                            if let Ok(cached) = page.observe_cached().await {
+                                tracing::info!(
+                                    micros = cache_start.elapsed().as_micros(),
+                                    epoch = cached.epoch,
+                                    elements = cached.elements.len(),
+                                    "CDP smoke: cached observe"
+                                );
+                            }
+
+                            let link_ref = second
+                                .ok()
+                                .and_then(|obs| {
+                                    obs.elements
+                                        .iter()
+                                        .find(|element| element.tag == "a")
+                                        .map(|element| element.reference.clone())
+                                })
+                                .or_else(|| {
+                                    observation
+                                        .elements
+                                        .iter()
+                                        .find(|element| element.tag == "a")
+                                        .map(|element| element.reference.clone())
+                                });
+
+                            if let Some(link_ref) = link_ref {
                                 let action = mk_page::Action::Click {
-                                    element: link.reference.clone(),
+                                    element: link_ref.clone(),
                                 };
-                                match mk_host_cef::act(&session, action).await {
+                                match page.act(action).await {
                                     Ok(verdict) => {
                                         tracing::info!(?verdict, "CDP smoke: click verdict")
                                     }
                                     Err(error) => {
                                         tracing::warn!(%error, "CDP smoke: click failed")
+                                    }
+                                }
+
+                                // Reusing the old ref after navigation must be detected.
+                                let stale = mk_page::Action::Click { element: link_ref };
+                                match page.act(stale).await {
+                                    Ok(verdict) => {
+                                        tracing::info!(?verdict, "CDP smoke: stale ref check")
+                                    }
+                                    Err(error) => {
+                                        tracing::warn!(%error, "CDP smoke: stale ref check failed")
                                     }
                                 }
                             }

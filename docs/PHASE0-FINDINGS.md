@@ -174,13 +174,16 @@ settings.cache_path = ".../target/cef-profile";
 
 `crates/mk-host-cef/src/page.rs`：
 
-- `observe(session)`：
-  - 注入 JS，给可见交互元素打 `data-mk-ref="eN"`；
-  - 返回 `url/title/ready_state/epoch/elements/text`；
+- `PageSession::observe()`：
+  - 注入 JS，给可见交互元素打 `data-mk-ref`；
+  - 每个文档生成 `window.__mankongDocId`，ref 形如 `d<doc>-e1`；
+  - 同文档内用 `WeakMap` 复用 ref，跨观察稳定；
+  - host 按 `doc` 变化递增 `epoch`；导航后旧 ref 自动失效；
   - 元素上限 400，正文上限 20k 字符；
-  - ref 当前每次观测重新分配，`epoch` 暂时固定为 1（stale-ref 跨观测还没做）。
-- `act(session, action)`：
-  - Click/Hover：`DOM` 取 rect → `Input.dispatchMouseEvent`；
+  - 融合 `Accessibility.getFullAXTree`：过滤 ignored，取 role/name，最多 200 个节点，放入 `Observation.ax`。
+- `PageSession::observe_cached()`：500ms 内复用最近观测；`act` 始终用 fresh observe。
+- `PageSession::act()`：
+  - Click/Hover：取 viewport rect → `Input.dispatchMouseEvent`；
   - Type/Fill：JS focus + `Input.insertText`；
   - Select：JS 设值 + `input/change` 事件；
   - Scroll：JS `scrollBy`；
@@ -188,13 +191,19 @@ settings.cache_path = ".../target/cef-profile";
   - 动作后 `wait_stable`（10 × 100ms 比较 URL/title/text 长度/节点数）；
   - before/after diff 返回 `verified / unchanged / diverged / stale_ref`。
 - 实测（example.com）：
-  - observe：1 个元素、正文 1301 字符；
-  - 点击 “Learn more” 后：`Verified { changes: ["url", "title", "elements", "text"] }`。
+  - observe：epoch 1、1 个元素、正文 1301 字符、AX 35 节点；
+  - 连续两次 observe：ref 完全一致（`stable=true`）；
+  - `observe_cached`：11µs 返回；
+  - 点击 “Learn more”：`Verified { changes: ["url", "title", "elements", "text"] }`；
+  - 导航后复用旧 ref：`StaleRef { epoch: 2 }`。
+- 开发稳定性：
+  - macOS 上连续启动 CEF 时偶发 GPU 进程 `exit_code=9`，随后 `GPU process isn't usable. Goodbye.`；
+  - debug 构建现在追加 `--disable-gpu`，用软件合成保证反复 smoke 稳定；release 仍用 GPU。
 - 限制：
-  - ref 每次 observe 重排，跨观测复用需要 epoch/映射（下一步）；
-  - `select` 和 `scroll` 目前走 JS，不是完全真实输入；
+  - `select` / `scroll` 走 JS，不是完全真实输入；
   - `PressKey` 只覆盖常用键；
-  - `data-mk-ref` 会留在页面 DOM 上，后续可在观测后清理或改为 CDP backendNodeId。
+  - `data-mk-ref` 会留在页面 DOM 上；
+  - `Page.captureScreenshot` 在窗口被完全遮挡时可能等待帧而超时；C1 在窗口可见时已验证成功。
 
 ---
 

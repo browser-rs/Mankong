@@ -270,6 +270,7 @@ observe():
 ```
 
 - ref 优先用 CDP `backendNodeId`；跨快照不稳定时注入 `data-mk-ref` 并维护映射。
+- Phase 0 已实现：每个文档生成 `doc` token，ref = `<doc>-eN`；同文档用 `WeakMap` 复用，host 按 `doc` 变化递增 `epoch`；`Accessibility.getFullAXTree` 融合为 `Observation.ax`；`PageSession` 提供 500ms 观测缓存。
 - 每次导航/显著 DOM 变更 epoch++；旧 ref 返回 `StaleRef`。
 - 默认不返回整页 HTML；需要时单独 `readHTML` 工具。
 
