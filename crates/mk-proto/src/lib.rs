@@ -13,6 +13,7 @@ pub const BRIDGE_PROTOCOL_VERSION: u32 = 0;
 
 /// A stable reference to an element observed in a page snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct ElementRef(pub String);
 
 impl ElementRef {

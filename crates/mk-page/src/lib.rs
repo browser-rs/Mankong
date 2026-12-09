@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 /// One interactive element in a page observation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Element {
+    #[serde(rename = "ref")]
     pub reference: ElementRef,
     pub role: String,
     pub name: String,

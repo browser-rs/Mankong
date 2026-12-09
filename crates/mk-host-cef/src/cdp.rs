@@ -30,6 +30,8 @@ pub enum CdpError {
     Protocol { code: i64, message: String },
     #[error("navigation aborted")]
     NavigationAborted,
+    #[error("page operation failed: {0}")]
+    Page(String),
     #[error("too many in-flight requests")]
     Busy,
     #[error("session closed")]

@@ -4,5 +4,7 @@
 //! per-tab CDP session that the agent tools will use.
 
 mod cdp;
+mod page;
 
 pub use cdp::{CdpBinding, CdpError, CdpEvent, CdpSession};
+pub use page::{act, observe};

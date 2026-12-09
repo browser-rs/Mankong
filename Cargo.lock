@@ -1132,6 +1132,7 @@ dependencies = [
  "cef",
  "core-foundation",
  "mk-host-cef",
+ "mk-page",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "raw-window-handle",
@@ -1194,6 +1195,8 @@ name = "mk-host-cef"
 version = "0.1.0"
 dependencies = [
  "cef",
+ "mk-page",
+ "mk-proto",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

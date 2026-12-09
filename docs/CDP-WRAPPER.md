@@ -366,8 +366,8 @@ pub enum Verdict { Verified { changes: Vec<String> }, Unchanged, Diverged { reas
 1. `CdpSession` + observer + `send("Runtime.evaluate","1+1")`。✅ 已完成
 2. `Page.enable` + `Page.captureScreenshot`。✅ 已完成
 3. `Accessibility.getFullAXTree` + 观测 JSON。✅ 已完成
-4. `Input.dispatchMouseEvent` + 点击 fixture。⬜ 下一步（C3）
-5. 动作前后 diff + verdict。⬜
-6. 再接 `mk-page` / `mk-tools` / Agent loop。
+4. `Input.dispatchMouseEvent` + 点击 fixture。✅ 已完成
+5. 动作前后 diff + verdict。✅ 已完成（v0）
+6. 再接 `mk-page` / `mk-tools` / Agent loop。⬜ 下一步
 
 > 在 `1+1`、截图、AX 树、点击核验四件事都稳定前，不要开始写标签栏/Agent UI。

@@ -522,6 +522,36 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
                         ),
                         Err(error) => tracing::warn!(%error, "CDP smoke: AX tree failed"),
                     }
+
+                    match mk_host_cef::observe(&session).await {
+                        Ok(observation) => {
+                            tracing::info!(
+                                url = %observation.url,
+                                elements = observation.elements.len(),
+                                text_len = observation.text.len(),
+                                "CDP smoke: observe"
+                            );
+
+                            if let Some(link) = observation
+                                .elements
+                                .iter()
+                                .find(|element| element.tag == "a")
+                            {
+                                let action = mk_page::Action::Click {
+                                    element: link.reference.clone(),
+                                };
+                                match mk_host_cef::act(&session, action).await {
+                                    Ok(verdict) => {
+                                        tracing::info!(?verdict, "CDP smoke: click verdict")
+                                    }
+                                    Err(error) => {
+                                        tracing::warn!(%error, "CDP smoke: click failed")
+                                    }
+                                }
+                            }
+                        }
+                        Err(error) => tracing::warn!(%error, "CDP smoke: observe failed"),
+                    }
                 });
             }
         }

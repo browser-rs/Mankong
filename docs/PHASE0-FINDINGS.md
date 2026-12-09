@@ -170,6 +170,32 @@ settings.cache_path = ".../target/cef-profile";
 - 注意：`on_dev_tools_method_result` 的 `result` 是 **result 字典**，不是完整 JSON-RPC 响应；事件回调给的是 `params`。
 - 3 个 browser 的 CDP session 都已 attach；chrome 的 `tab=None`，内容页 `Some(index)`。
 
+### 2.12 C2/C3：观测 + 动作 + 核验
+
+`crates/mk-host-cef/src/page.rs`：
+
+- `observe(session)`：
+  - 注入 JS，给可见交互元素打 `data-mk-ref="eN"`；
+  - 返回 `url/title/ready_state/epoch/elements/text`；
+  - 元素上限 400，正文上限 20k 字符；
+  - ref 当前每次观测重新分配，`epoch` 暂时固定为 1（stale-ref 跨观测还没做）。
+- `act(session, action)`：
+  - Click/Hover：`DOM` 取 rect → `Input.dispatchMouseEvent`；
+  - Type/Fill：JS focus + `Input.insertText`；
+  - Select：JS 设值 + `input/change` 事件；
+  - Scroll：JS `scrollBy`；
+  - PressKey：`Input.dispatchKeyEvent`（Enter/Escape/Tab/方向键/Backspace）；
+  - 动作后 `wait_stable`（10 × 100ms 比较 URL/title/text 长度/节点数）；
+  - before/after diff 返回 `verified / unchanged / diverged / stale_ref`。
+- 实测（example.com）：
+  - observe：1 个元素、正文 1301 字符；
+  - 点击 “Learn more” 后：`Verified { changes: ["url", "title", "elements", "text"] }`。
+- 限制：
+  - ref 每次 observe 重排，跨观测复用需要 epoch/映射（下一步）；
+  - `select` 和 `scroll` 目前走 JS，不是完全真实输入；
+  - `PressKey` 只覆盖常用键；
+  - `data-mk-ref` 会留在页面 DOM 上，后续可在观测后清理或改为 CDP backendNodeId。
+
 ---
 
 ## 3. 当前代码结构
@@ -188,7 +214,8 @@ apps/desktop/
 └─ src/bin/mankong-bundle.rs   # 本地 .app 打包器
 
 crates/mk-host-cef/
-└─ src/cdp.rs           # DevTools observer + CdpSession actor
+├─ src/cdp.rs           # DevTools observer + CdpSession actor
+└─ src/page.rs          # observe / act / wait_stable / verify
 ```
 
 打包：
@@ -224,10 +251,12 @@ MANKONG_AUTOSWITCH_MS=3000 RUST_LOG=info target/bundle/mankong-desktop.app/Conte
 | A4 窗口 resize / DPI | ✅ macOS | AppleScript resize 到 1000×700 验证 |
 | A5 chrome + content + 切换 | ✅ macOS（IME 待人工） | 3 个 browser、active tab 标题跟随 |
 | C1 CDP session | ✅ macOS | 1+1 / screenshot / AX tree 均通 |
+| C2 结构化观测 | ✅ macOS（v0） | example.com 1 元素 / 1301 字 |
+| C3 动作 + 核验 | ✅ macOS（v0） | 点击 Learn more → Verified |
 | IME 组合输入 | 待人工 | 地址栏/内容 input 已具备；自动化不可靠 |
 | HTTPS 首次连接失败 | 观察 | `ERR_CONNECTION_CLOSED` 后重试成功；需排查代理/网络/证书路径 |
 | 总内存 ~830MB | 观察 | 3 个 browser；后续做标签丢弃/进程计数 |
 | release keychain | 未验 | 目前 debug 用 mock keychain |
 | Windows/Linux | 未验 | Gate B 尚未开始 |
 
-建议下一步：进入 **C2/C3（结构化观测 + 动作/核验）**；同时找时间人工验 IME。Windows/Linux 的 A4/A5 与 Gate B 仍待做。
+建议下一步：**mk-tools + 最小 Agent loop**（把 observe/act/verify 暴露成工具），或先补 ref epoch / AX 融合。Windows/Linux 的 A4/A5 与 Gate B 仍待做。

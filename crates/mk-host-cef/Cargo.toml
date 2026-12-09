@@ -8,6 +8,8 @@ description = "CEF browser host and CDP session for Mankong"
 
 [dependencies]
 cef = "156"
+mk-page = { path = "../mk-page" }
+mk-proto = { path = "../mk-proto" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
