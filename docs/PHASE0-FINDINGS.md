@@ -316,10 +316,18 @@ Phase 0 的 Agent 面板做成了**右侧独立 CEF browser**，不是覆盖在�
 事件流：
 
 - `agent.ask { text }` → 当前 active tab 的 `PageSession` + 模型；
-- `mk-agent` 新增 `AgentEvent`：assistant / tool_call / tool_result / finished / error；
+- `mk-agent` 新增 `AgentEvent`：assistant / tool_call / tool_result / finished / cancelled / error；
 - Agent 运行时把事件通过 `ChromeBridge` 广播成 `{"type":"agent.event","event":...}`；
-- 面板显示消息、工具调用、工具结果摘要、完成/错误；
+- 面板显示消息、工具调用、工具结果摘要、完成/停止/错误；
 - `agent_running` 状态回推，按钮/输入框禁用。
+
+审批与取消：
+
+- `mk-tools` 在 `click`/`type_text`/`fill`/`select`/`hover`/`scroll`/`press_key`/`navigate` 前调用 `ApprovalGate`；`observe`/`wait`/`finish` 不需要；
+- 面板通过 WS 收到 `{"type":"approval.request","id","tool","arguments"}`，用户点击后回 `{"type":"approval.resolve","id","allow"}`；
+- `ApprovalBroker` 在 120s 内没有答复时按拒绝处理（fail closed）；
+- 面板的 Stop 发送 `agent.cancel`：设置 `CancelToken`、拒绝所有挂起审批，并在下一次模型/工具步骤前退出；
+- headless `MANKONG_AGENT_TASK` smoke 没有 UI，使用 `AutoApprove`。
 
 实测（scripted）：
 
@@ -329,8 +337,6 @@ Phase 0 的 Agent 面板做成了**右侧独立 CEF browser**，不是覆盖在�
 
 限制：
 
-- 审批卡已实现：`click`/`type_text`/`fill`/`select`/`hover`/`scroll`/`press_key`/`navigate` 执行前会在面板弹出 Allow/Deny；120s 无响应按拒绝处理（fail closed）；
-- 停止按钮已实现：取消会拒绝正在等待的审批，并在下一次模型/工具步骤前退出；
 - 工具结果只做 320 字符截断展示；
 - 面板没有历史会话恢复；
 - Agent 仍固定操作 active tab，没有多标签 crew。
