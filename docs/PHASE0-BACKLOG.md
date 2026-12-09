@@ -17,6 +17,9 @@
 | C2 观测 v0 | ✅ macOS | 1 元素 / 1301 字 / AX 35；ref 稳定；缓存 11µs |
 | C3 动作/核验 v0 | ✅ macOS | 点击 Learn more → Verified；导航后 StaleRef |
 | 最小 Agent loop | ✅ macOS | scripted 2 步；OpenAI/Anthropic 真实模型 3 步 |
+| React chrome UI | ✅ macOS | 标签/地址栏/双向状态桥 |
+| Agent 面板 | ✅ macOS | 右侧 CEF + 流式事件/工具卡 |
+| 审批/取消/历史 | ⬜ | 下一步 |
 | C4–C8 | ⬜ | 下一步 |
 | B1–B4 | ⬜ | 尚未开始 |
 

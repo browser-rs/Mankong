@@ -304,6 +304,37 @@ Phase 0 的 chrome 层已经从 data URL 占位页换成真实 React UI：
 - 生产化仍建议改成 `mankong://ui` + CEF Message Router，避免本地 HTTP 端口；
 - Agent 面板还没有真正展开，只保留了入口、状态和命令。
 
+### 2.15 Agent 面板
+
+Phase 0 的 Agent 面板做成了**右侧独立 CEF browser**，不是覆盖在内容上的浮层：
+
+- chrome UI 的 Agent 按钮发送 `agent.toggle { open }`；
+- 打开时创建/显示一个 360px 宽的 CEF browser，URL 为 `...&view=agent`；
+- 内容 browser 宽度同步缩小，关闭时恢复；
+- 面板 React 视图与 chrome UI 共用同一个 loopback WS。
+
+事件流：
+
+- `agent.ask { text }` → 当前 active tab 的 `PageSession` + 模型；
+- `mk-agent` 新增 `AgentEvent`：assistant / tool_call / tool_result / finished / error；
+- Agent 运行时把事件通过 `ChromeBridge` 广播成 `{"type":"agent.event","event":...}`；
+- 面板显示消息、工具调用、工具结果摘要、完成/错误；
+- `agent_running` 状态回推，按钮/输入框禁用。
+
+实测（scripted）：
+
+- 通过 WS 打开面板、发送任务；
+- 面板显示：`Observe the page first.` → `observe` 工具卡 → `click` 工具卡 → `Verified` → 最终摘要；
+- 内容页缩小到左侧，面板在右侧，布局正常。
+
+限制：
+
+- 还没有审批卡（高风险动作仍直接执行）；
+- 还没有停止/取消按钮；
+- 工具结果只做 320 字符截断展示；
+- 面板没有历史会话恢复；
+- Agent 仍固定操作 active tab，没有多标签 crew。
+
 ---
 
 ## 3. 当前代码结构
@@ -322,7 +353,7 @@ apps/desktop/
 ├─ src/bin/mankong-helper.rs   # macOS helper 进程
 └─ src/bin/mankong-bundle.rs   # 本地 .app 打包器
 
-packages/chrome-ui/     # React + Vite chrome UI (dist embedded)
+packages/chrome-ui/     # React + Vite chrome UI + Agent 面板 (dist embedded)
 
 crates/mk-host-cef/
 ├─ src/cdp.rs           # DevTools observer + CdpSession actor
@@ -369,12 +400,12 @@ MANKONG_AUTOSWITCH_MS=3000 RUST_LOG=info target/bundle/mankong-desktop.app/Conte
 | C3 动作 + 核验 | ✅ macOS（v0） | 点击 Learn more → Verified |
 | 最小 Agent loop | ✅ macOS | scripted 2 步；真实 Qwen3.8 3 步 |
 | React chrome UI | ✅ macOS（v0） | 标签/地址栏/Agent 入口 + WS 双向桥 |
-| UI ↔ Rust 状态回推 | ✅ macOS | active/tabs/url/loading/agent |
-| Agent 面板 | ⬜ | 只有按钮和状态 |
+| Agent 面板 | ✅ macOS（v0） | 右侧 CEF 面板，流式事件/工具卡 |
+| 审批 / 取消 / 历史 | ⬜ | 下一步 |
 | IME 组合输入 | 待人工 | 地址栏/内容 input 已具备；自动化不可靠 |
 | HTTPS 首次连接失败 | 观察 | `ERR_CONNECTION_CLOSED` 后重试成功；需排查代理/网络/证书路径 |
 | 总内存 ~830MB | 观察 | 3 个 browser；后续做标签丢弃/进程计数 |
 | release keychain | 未验 | 目前 debug 用 mock keychain |
 | Windows/Linux | 未验 | Gate B 尚未开始 |
 
-建议下一步：补 UI ↔ Rust 状态回推（active tab / URL / title）、真正的 Agent 面板、`mankong://` + Message Router；再跑多标签 Agent 与审批/预算/轨迹。Windows/Linux 的 A4/A5 与 Gate B 仍待做。
+建议下一步：补审批卡、停止/取消、面板会话历史；再做多标签 Agent（Tab Crew）与预算/轨迹；`mankong://` + Message Router 作为生产化替换。Windows/Linux 的 A4/A5 与 Gate B 仍待做。

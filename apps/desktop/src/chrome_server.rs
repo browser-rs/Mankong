@@ -42,6 +42,7 @@ struct TokenQuery {
 }
 
 /// Handle used by the desktop app to publish state and address the UI URL.
+#[derive(Clone)]
 pub struct ChromeBridge {
     pub url: String,
     state_tx: broadcast::Sender<Value>,

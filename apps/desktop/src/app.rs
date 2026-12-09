@@ -18,6 +18,7 @@ use crate::pump::{self, Pump};
 use crate::UserEvent;
 
 const CHROME_HEIGHT: f64 = 88.0;
+const AGENT_WIDTH: f64 = 360.0;
 
 const CHROME_URL: &str = "data:text/html,%3Ctitle%3EMankong%3C%2Ftitle%3E%3Cbody%20style%3D%22margin%3A0%3Bbackground%3Argb(30%2C30%2C30)%3Bcolor%3Awhite%3Bfont-family%3A-apple-system%22%3E%3Cdiv%20style%3D%22height%3A88px%3Bdisplay%3Aflex%3Balign-items%3Acenter%3Bgap%3A8px%3Bpadding%3A0%2012px%22%3E%3Cbutton%3E%26lt%3B%3C%2Fbutton%3E%3Cinput%20placeholder%3D%22Search%20or%20enter%20URL%22%20style%3D%22flex%3A1%3Bheight%3A28px%3Bborder-radius%3A14px%3Bpadding%3A0%2012px%22%3E%3C%2Fdiv%3E%3C%2Fbody%3E";
 
@@ -44,6 +45,7 @@ pub struct DesktopApp {
     window: Option<Window>,
     chrome: Option<Pane>,
     contents: Vec<Pane>,
+    agent_pane: Option<Pane>,
     active: usize,
     cef_app: Option<cef::App>,
     cef_initialized: bool,
@@ -51,6 +53,7 @@ pub struct DesktopApp {
     chrome_url: String,
     chrome_bridge: Option<crate::chrome_server::ChromeBridge>,
     agent_open: bool,
+    agent_running: bool,
     autoswitch_started: bool,
     #[cfg(target_os = "macos")]
     pump_timer: Option<core_foundation::runloop::CFRunLoopTimer>,
@@ -79,6 +82,7 @@ impl DesktopApp {
             window: None,
             chrome: None,
             contents: Vec::new(),
+            agent_pane: None,
             active: 0,
             cef_app: None,
             cef_initialized: false,
@@ -86,6 +90,7 @@ impl DesktopApp {
             chrome_url,
             chrome_bridge,
             agent_open: false,
+            agent_running: false,
             autoswitch_started: false,
             #[cfg(target_os = "macos")]
             pump_timer: None,
@@ -306,6 +311,12 @@ impl DesktopApp {
         }
 
         let content_height = (height - CHROME_HEIGHT).max(1.0);
+        let content_width = if self.agent_open && width > AGENT_WIDTH {
+            width - AGENT_WIDTH
+        } else {
+            width
+        };
+
         for (index, pane) in self.contents.iter().enumerate() {
             if let Some(browser) = pane
                 .state
@@ -320,10 +331,30 @@ impl DesktopApp {
                     height,
                     0.0,
                     CHROME_HEIGHT,
-                    width,
+                    content_width,
                     content_height,
                 );
                 crate::native_view::set_browser_hidden(browser, hidden);
+            }
+        }
+
+        if let Some(agent) = self.agent_pane.as_ref() {
+            if let Some(browser) = agent
+                .state
+                .lock()
+                .expect("browser state poisoned")
+                .browser
+                .as_ref()
+            {
+                crate::native_view::set_browser_bounds(
+                    browser,
+                    height,
+                    content_width,
+                    CHROME_HEIGHT,
+                    AGENT_WIDTH,
+                    content_height,
+                );
+                crate::native_view::set_browser_hidden(browser, !self.agent_open);
             }
         }
 
@@ -342,6 +373,11 @@ impl DesktopApp {
 
         let (width, height) = self.window_dip_size();
         let content_height = (height - CHROME_HEIGHT).max(1.0);
+        let content_width = if self.agent_open && width > AGENT_WIDTH {
+            width - AGENT_WIDTH
+        } else {
+            width
+        };
 
         for (i, pane) in self.contents.iter().enumerate() {
             let hidden = i != index;
@@ -363,7 +399,7 @@ impl DesktopApp {
                         height,
                         0.0,
                         CHROME_HEIGHT,
-                        width,
+                        content_width,
                         content_height,
                     );
                     crate::native_view::set_browser_hidden(browser, false);
@@ -389,7 +425,12 @@ impl DesktopApp {
     }
 
     fn close_all_browsers(&self) {
-        for pane in self.chrome.iter().chain(self.contents.iter()) {
+        for pane in self
+            .chrome
+            .iter()
+            .chain(self.contents.iter())
+            .chain(self.agent_pane.iter())
+        {
             if let Some(browser) = pane
                 .state
                 .lock()
@@ -405,13 +446,72 @@ impl DesktopApp {
     }
 
     fn any_browser_open(&self) -> bool {
-        self.chrome.iter().chain(self.contents.iter()).any(|pane| {
-            pane.state
-                .lock()
-                .expect("browser state poisoned")
-                .browser
-                .is_some()
-        })
+        self.chrome
+            .iter()
+            .chain(self.contents.iter())
+            .chain(self.agent_pane.iter())
+            .any(|pane| {
+                pane.state
+                    .lock()
+                    .expect("browser state poisoned")
+                    .browser
+                    .is_some()
+            })
+    }
+
+    fn set_agent_open(&mut self, open: bool) {
+        if self.agent_open == open {
+            self.publish_chrome_state();
+            return;
+        }
+
+        self.agent_open = open;
+
+        if open && self.agent_pane.is_none() {
+            let (width, height) = self.window_dip_size();
+            let content_width = if width > AGENT_WIDTH {
+                width - AGENT_WIDTH
+            } else {
+                width
+            };
+            let layout = PaneLayout {
+                x: content_width,
+                y: CHROME_HEIGHT,
+                width: AGENT_WIDTH,
+                height: (height - CHROME_HEIGHT).max(1.0),
+            };
+            let url = format!("{}&view=agent", self.chrome_url);
+            let pane = self.create_pane(&url, layout, false, None);
+            self.agent_pane = Some(pane);
+
+            // The CEF browser is created asynchronously; re-apply layout once
+            // it exists.
+            let proxy = self.proxy.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                let _ = proxy.send_event(UserEvent::ChromeLayout);
+            });
+        }
+
+        self.resize_browsers();
+
+        if open {
+            if let Some(pane) = self.agent_pane.as_ref() {
+                if let Some(browser) = pane
+                    .state
+                    .lock()
+                    .expect("browser state poisoned")
+                    .browser
+                    .as_ref()
+                {
+                    if let Some(host) = browser.host() {
+                        host.set_focus(1);
+                    }
+                }
+            }
+        }
+
+        self.publish_chrome_state();
     }
 
     fn active_page(&self) -> Option<Arc<mk_host_cef::PageSession>> {
@@ -422,6 +522,36 @@ impl DesktopApp {
                 .cdp_page
                 .clone()
         })
+    }
+
+    fn create_model(&self) -> Option<Box<dyn mk_agent::Model>> {
+        let name = std::env::var("MANKONG_MODEL").unwrap_or_else(|_| {
+            if std::env::var("OPENAI_API_KEY").is_ok() {
+                "openai".to_string()
+            } else if std::env::var("ANTHROPIC_API_KEY").is_ok() {
+                "anthropic".to_string()
+            } else {
+                "scripted".to_string()
+            }
+        });
+
+        match name.as_str() {
+            "openai" => match mk_agent::OpenAiModel::from_env() {
+                Ok(model) => Some(Box::new(model)),
+                Err(error) => {
+                    tracing::warn!(%error, "failed to create OpenAI model");
+                    None
+                }
+            },
+            "anthropic" => match mk_agent::AnthropicModel::from_env() {
+                Ok(model) => Some(Box::new(model)),
+                Err(error) => {
+                    tracing::warn!(%error, "failed to create Anthropic model");
+                    None
+                }
+            },
+            _ => Some(Box::new(mk_agent::ScriptedModel::default())),
+        }
     }
 
     fn publish_chrome_state(&self) {
@@ -461,6 +591,7 @@ impl DesktopApp {
             "url": active_url,
             "tabs": tabs,
             "agent": self.agent_open,
+            "agent_running": self.agent_running,
         }));
     }
 }
@@ -726,14 +857,81 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
                             .get("open")
                             .and_then(|value| value.as_bool())
                             .unwrap_or(false);
-                        self.agent_open = open;
                         tracing::info!(open, "chrome UI toggled agent");
+                        self.set_agent_open(open);
+                    }
+                    "agent.ask" => {
+                        let Some(task) = value.get("text").and_then(|value| value.as_str()) else {
+                            return;
+                        };
+                        if self.agent_running {
+                            tracing::warn!("agent is already running");
+                            return;
+                        }
+                        let Some(page) = self.active_page() else {
+                            tracing::warn!("agent: no active page");
+                            return;
+                        };
+                        let Some(model) = self.create_model() else {
+                            tracing::warn!("agent: failed to create model");
+                            return;
+                        };
+
+                        self.agent_running = true;
                         self.publish_chrome_state();
+
+                        let context = mk_tools::ToolContext {
+                            session: page.cdp().clone(),
+                            page: page.clone(),
+                            tab: self.active,
+                        };
+                        let bridge = self.chrome_bridge.clone();
+                        let proxy = self.proxy.clone();
+                        let task = task.to_string();
+
+                        self.runtime.spawn(async move {
+                            let (event_tx, mut event_rx) = tokio::sync::mpsc::unbounded_channel();
+                            let forward_bridge = bridge.clone();
+                            if let Some(bridge) = forward_bridge {
+                                tokio::spawn(async move {
+                                    while let Some(event) = event_rx.recv().await {
+                                        bridge.publish(json!({
+                                            "type": "agent.event",
+                                            "event": event,
+                                        }));
+                                    }
+                                });
+                            }
+
+                            let mut agent =
+                                mk_agent::Agent::with_events(model, context, 24, event_tx);
+                            if let Err(error) = agent.run(&task).await {
+                                tracing::warn!(%error, "agent panel run failed");
+                                if let Some(bridge) = bridge.as_ref() {
+                                    bridge.publish(json!({
+                                        "type": "agent.event",
+                                        "event": {
+                                            "kind": "error",
+                                            "message": error.to_string(),
+                                        }
+                                    }));
+                                }
+                            }
+                            let _ = proxy.send_event(UserEvent::AgentFinished);
+                        });
                     }
                     other => tracing::debug!(other, "unknown chrome command"),
                 }
             }
             UserEvent::ChromeRefresh => self.publish_chrome_state(),
+            UserEvent::ChromeLayout => {
+                self.resize_browsers();
+                self.publish_chrome_state();
+            }
+            UserEvent::AgentFinished => {
+                self.agent_running = false;
+                self.publish_chrome_state();
+            }
             UserEvent::RunAgent => {
                 let task = std::env::var("MANKONG_AGENT_TASK").unwrap_or_default();
                 if task.is_empty() {
@@ -759,27 +957,12 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
                     tab: 0,
                 };
 
-                let model_name =
-                    std::env::var("MANKONG_MODEL").unwrap_or_else(|_| "scripted".to_string());
-                let model: Box<dyn mk_agent::Model> = match model_name.as_str() {
-                    "openai" => match mk_agent::OpenAiModel::from_env() {
-                        Ok(model) => Box::new(model),
-                        Err(error) => {
-                            tracing::warn!(%error, "agent: failed to create OpenAI model");
-                            return;
-                        }
-                    },
-                    "anthropic" => match mk_agent::AnthropicModel::from_env() {
-                        Ok(model) => Box::new(model),
-                        Err(error) => {
-                            tracing::warn!(%error, "agent: failed to create Anthropic model");
-                            return;
-                        }
-                    },
-                    _ => Box::new(mk_agent::ScriptedModel::default()),
+                let Some(model) = self.create_model() else {
+                    tracing::warn!("agent: failed to create model");
+                    return;
                 };
 
-                tracing::info!(model = %model_name, %task, "agent starting");
+                tracing::info!(%task, "agent starting");
                 self.runtime.spawn(async move {
                     let mut agent = mk_agent::Agent::new(model, context, 12);
                     match agent.run(&task).await {

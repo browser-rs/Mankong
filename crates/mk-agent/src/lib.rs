@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use mk_tools::{ToolCall as ToolInvocation, ToolContext, ToolResult, ToolSpec};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use tokio::sync::mpsc;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AgentError {
@@ -102,10 +103,35 @@ pub struct AgentOutcome {
     pub steps: Vec<AgentStep>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AgentEvent {
+    Assistant {
+        text: String,
+    },
+    ToolCall {
+        tool: String,
+        arguments: Value,
+    },
+    ToolResult {
+        tool: String,
+        ok: bool,
+        data: Value,
+        error: Option<String>,
+    },
+    Finished {
+        summary: String,
+    },
+    Error {
+        message: String,
+    },
+}
+
 pub struct Agent {
     model: Box<dyn Model>,
     context: ToolContext,
     max_steps: usize,
+    events: Option<mpsc::UnboundedSender<AgentEvent>>,
 }
 
 impl Agent {
@@ -114,6 +140,27 @@ impl Agent {
             model,
             context,
             max_steps,
+            events: None,
+        }
+    }
+
+    pub fn with_events(
+        model: Box<dyn Model>,
+        context: ToolContext,
+        max_steps: usize,
+        events: mpsc::UnboundedSender<AgentEvent>,
+    ) -> Self {
+        Self {
+            model,
+            context,
+            max_steps,
+            events: Some(events),
+        }
+    }
+
+    fn emit(&self, event: AgentEvent) {
+        if let Some(events) = self.events.as_ref() {
+            let _ = events.send(event);
         }
     }
 
@@ -130,12 +177,18 @@ impl Agent {
 
             if let Some(content) = step.content.as_ref() {
                 tracing::info!(%content, "agent");
+                self.emit(AgentEvent::Assistant {
+                    text: content.clone(),
+                });
             }
 
             if step.tool_calls.is_empty() {
                 let summary = step
                     .content
                     .unwrap_or_else(|| "model returned no tool call".to_string());
+                self.emit(AgentEvent::Finished {
+                    summary: summary.clone(),
+                });
                 return Ok(AgentOutcome { summary, steps });
             }
 
@@ -152,6 +205,9 @@ impl Agent {
                         .and_then(Value::as_str)
                         .unwrap_or("done")
                         .to_string();
+                    self.emit(AgentEvent::Finished {
+                        summary: summary.clone(),
+                    });
                     return Ok(AgentOutcome { summary, steps });
                 }
 
@@ -160,6 +216,10 @@ impl Agent {
                     arguments = ?call.arguments,
                     "agent tool call"
                 );
+                self.emit(AgentEvent::ToolCall {
+                    tool: call.name.clone(),
+                    arguments: call.arguments.clone(),
+                });
 
                 let result = mk_tools::execute(
                     &self.context,
@@ -169,6 +229,13 @@ impl Agent {
                     },
                 )
                 .await;
+
+                self.emit(AgentEvent::ToolResult {
+                    tool: call.name.clone(),
+                    ok: result.is_ok(),
+                    data: result.data.clone(),
+                    error: result.error.clone(),
+                });
 
                 let content =
                     serde_json::to_string(&result).unwrap_or_else(|_| "{\"ok\":false}".to_string());
@@ -190,6 +257,9 @@ impl Agent {
             }
         }
 
+        self.emit(AgentEvent::Error {
+            message: "max steps reached".to_string(),
+        });
         Err(AgentError::MaxSteps)
     }
 }

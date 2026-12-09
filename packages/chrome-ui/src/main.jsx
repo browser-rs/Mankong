@@ -7,6 +7,11 @@ const FALLBACK_TABS = [
   { index: 1, title: "Tab B", url: "" },
 ];
 
+const view = new URLSearchParams(window.location.search).get("view");
+if (view === "agent") {
+  document.documentElement.classList.add("agent-view");
+}
+
 function displayUrl(url) {
   if (!url || url.startsWith("data:")) return "";
   return url;
@@ -16,6 +21,7 @@ function useBridge() {
   const socket = useRef(null);
   const [connected, setConnected] = useState(false);
   const [state, setState] = useState(null);
+  const [events, setEvents] = useState([]);
 
   useEffect(() => {
     let closed = false;
@@ -33,6 +39,9 @@ function useBridge() {
         try {
           const message = JSON.parse(event.data);
           if (message.type === "state") setState(message);
+          if (message.type === "agent.event") {
+            setEvents((previous) => [...previous.slice(-199), message.event]);
+          }
         } catch {
           // Ignore malformed bridge messages.
         }
@@ -59,7 +68,7 @@ function useBridge() {
     }
   };
 
-  return { connected, send, state };
+  return { connected, send, state, events };
 }
 
 function Chrome() {
@@ -165,4 +174,110 @@ function Chrome() {
   );
 }
 
-createRoot(document.getElementById("root")).render(<Chrome />);
+function summarize(value, limit = 320) {
+  const text = typeof value === "string" ? value : JSON.stringify(value);
+  if (!text) return "";
+  return text.length > limit ? `${text.slice(0, limit)}…` : text;
+}
+
+function AgentEventView({ event }) {
+  switch (event.kind) {
+    case "assistant":
+      return <div className="msg assistant">{event.text}</div>;
+    case "tool_call":
+      return (
+        <div className="tool">
+          <div className="tool-name">→ {event.tool}</div>
+          <pre>{summarize(event.arguments)}</pre>
+        </div>
+      );
+    case "tool_result":
+      return (
+        <div className={`tool ${event.ok ? "ok" : "bad"}`}>
+          <div className="tool-name">
+            {event.ok ? "✓" : "✕"} {event.tool}
+          </div>
+          <pre>{summarize(event.error || event.data)}</pre>
+        </div>
+      );
+    case "finished":
+      return <div className="msg finished">{event.summary}</div>;
+    case "error":
+      return <div className="msg error">{event.message}</div>;
+    default:
+      return null;
+  }
+}
+
+function AgentPanel() {
+  const [task, setTask] = useState("");
+  const [localTasks, setLocalTasks] = useState([]);
+  const { connected, send, state, events } = useBridge();
+  const running = state?.agent_running ?? false;
+
+  const submit = () => {
+    const text = task.trim();
+    if (!text || running) return;
+    setLocalTasks((previous) => [...previous, text]);
+    send({ type: "agent.ask", text });
+    setTask("");
+  };
+
+  return (
+    <div className="agent-panel">
+      <div className="agent-header">
+        <div>
+          <strong>Mankong Agent</strong>
+          <span className={`status ${connected ? "on" : "off"}`}>
+            {running ? "working" : connected ? "ready" : "offline"}
+          </span>
+        </div>
+        <button
+          className="icon"
+          title="Close"
+          onClick={() => send({ type: "agent.toggle", open: false })}
+        >
+          ×
+        </button>
+      </div>
+
+      <div className="agent-log">
+        {localTasks.length === 0 && events.length === 0 ? (
+          <div className="empty">
+            Ask the agent to do something in the current tab.
+          </div>
+        ) : null}
+        {localTasks.map((text, index) => (
+          <div className="msg user" key={`user-${index}`}>
+            {text}
+          </div>
+        ))}
+        {events.map((event, index) => (
+          <AgentEventView event={event} key={`event-${index}`} />
+        ))}
+      </div>
+
+      <div className="agent-input">
+        <textarea
+          value={task}
+          onChange={(event) => setTask(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              submit();
+            }
+          }}
+          placeholder="Ask the agent…"
+          rows={3}
+        />
+        <button onClick={submit} disabled={running || !task.trim()}>
+          {running ? "Working" : "Send"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+createRoot(document.getElementById("root")).render(
+  view === "agent" ? <AgentPanel /> : <Chrome />,
+);

@@ -34,8 +34,10 @@ pub enum UserEvent {
     FocusChrome,
     CdpSmoke,
     RunAgent,
+    AgentFinished,
     ChromeCommand(serde_json::Value),
     ChromeRefresh,
+    ChromeLayout,
 }
 
 fn main() {
