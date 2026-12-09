@@ -1,0 +1,194 @@
+//! CEF client handlers for the first browser tab.
+//!
+//! Phase 0 keeps a single content browser. The tab manager will own multiple
+//! clients later; the handler shape stays the same.
+
+use std::sync::{Arc, Mutex};
+
+use cef::*;
+use winit::event_loop::EventLoopProxy;
+
+use crate::UserEvent;
+
+#[derive(Default)]
+pub struct BrowserState {
+    pub browser: Option<Browser>,
+    pub url: String,
+    pub title: String,
+    pub loading: bool,
+    pub pending_url: String,
+}
+
+pub type SharedBrowser = Arc<Mutex<BrowserState>>;
+
+wrap_client! {
+    pub struct MankongClient {
+        state: SharedBrowser,
+        proxy: EventLoopProxy<UserEvent>,
+    }
+
+    impl Client {
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> {
+            Some(MankongLifeSpanHandler::new(
+                Arc::clone(&self.state),
+            ))
+        }
+
+        fn load_handler(&self) -> Option<LoadHandler> {
+            Some(MankongLoadHandler::new(
+                Arc::clone(&self.state),
+                self.proxy.clone(),
+            ))
+        }
+
+        fn display_handler(&self) -> Option<DisplayHandler> {
+            Some(MankongDisplayHandler::new(
+                Arc::clone(&self.state),
+                self.proxy.clone(),
+            ))
+        }
+    }
+}
+
+wrap_life_span_handler! {
+    struct MankongLifeSpanHandler {
+        state: SharedBrowser,
+    }
+
+    impl LifeSpanHandler {
+        fn on_after_created(&self, browser: Option<&mut Browser>) {
+            if let Some(browser) = browser {
+                let handle = browser
+                    .host()
+                    .map(|host| host.window_handle())
+                    .unwrap_or_default();
+                let runtime_style = browser
+                    .host()
+                    .map(|host| format!("{:?}", host.runtime_style()))
+                    .unwrap_or_default();
+                tracing::info!(?handle, %runtime_style, "browser created");
+
+                let pending_url = {
+                    let state = self.state.lock().expect("browser state poisoned");
+                    state.pending_url.clone()
+                };
+                if !pending_url.is_empty() {
+                    if let Some(frame) = browser.main_frame() {
+                        let url = CefString::from(pending_url.as_str());
+                        tracing::info!(%pending_url, "forcing initial navigation");
+                        frame.load_url(Some(&url));
+                    }
+                }
+
+                self.state
+                    .lock()
+                    .expect("browser state poisoned")
+                    .browser = Some(browser.clone());
+            }
+        }
+
+        fn do_close(&self, _browser: Option<&mut Browser>) -> i32 {
+            // Allow the native window close to proceed.
+            0
+        }
+
+        fn on_before_close(&self, _browser: Option<&mut Browser>) {
+            self.state
+                .lock()
+                .expect("browser state poisoned")
+                .browser = None;
+        }
+    }
+}
+
+wrap_load_handler! {
+    struct MankongLoadHandler {
+        state: SharedBrowser,
+        proxy: EventLoopProxy<UserEvent>,
+    }
+
+    impl LoadHandler {
+        fn on_load_start(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            _transition_type: TransitionType,
+        ) {
+            let url = frame
+                .map(|frame| CefString::from(&frame.url()).to_string())
+                .unwrap_or_default();
+            tracing::info!(%url, "page load started");
+        }
+
+        fn on_loading_state_change(
+            &self,
+            _browser: Option<&mut Browser>,
+            is_loading: i32,
+            _can_go_back: i32,
+            _can_go_forward: i32,
+        ) {
+            self.state
+                .lock()
+                .expect("browser state poisoned")
+                .loading = is_loading != 0;
+        }
+
+        fn on_load_end(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            http_status_code: i32,
+        ) {
+            tracing::info!(status = http_status_code, "page load finished");
+            let _ = self.proxy.send_event(UserEvent::LoadEnd);
+        }
+
+        fn on_load_error(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            error_code: Errorcode,
+            error_text: Option<&CefString>,
+            failed_url: Option<&CefString>,
+        ) {
+            tracing::warn!(
+                ?error_code,
+                error = error_text.map(CefString::to_string).unwrap_or_default(),
+                url = failed_url.map(CefString::to_string).unwrap_or_default(),
+                "page load failed"
+            );
+        }
+    }
+}
+
+wrap_display_handler! {
+    struct MankongDisplayHandler {
+        state: SharedBrowser,
+        proxy: EventLoopProxy<UserEvent>,
+    }
+
+    impl DisplayHandler {
+        fn on_address_change(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            url: Option<&CefString>,
+        ) {
+            let url = url.map(CefString::to_string).unwrap_or_default();
+            self.state
+                .lock()
+                .expect("browser state poisoned")
+                .url = url.clone();
+            tracing::info!(%url, "address changed");
+        }
+
+        fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
+            let title = title.map(CefString::to_string).unwrap_or_default();
+            self.state
+                .lock()
+                .expect("browser state poisoned")
+                .title = title.clone();
+            let _ = self.proxy.send_event(UserEvent::Title(title));
+        }
+    }
+}
