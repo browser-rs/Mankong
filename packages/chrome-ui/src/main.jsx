@@ -17,6 +17,20 @@ function displayUrl(url) {
   return url;
 }
 
+function mergeEvents(previous, incoming) {
+  if (!Array.isArray(incoming) || incoming.length === 0) return previous;
+  const bySeq = new Map();
+  for (const item of previous) {
+    if (Number.isInteger(item?.seq)) bySeq.set(item.seq, item);
+  }
+  for (const item of incoming) {
+    if (Number.isInteger(item?.seq)) bySeq.set(item.seq, item);
+  }
+  return [...bySeq.values()]
+    .sort((a, b) => a.seq - b.seq)
+    .slice(-200);
+}
+
 function useBridge() {
   const socket = useRef(null);
   const [connected, setConnected] = useState(false);
@@ -39,9 +53,27 @@ function useBridge() {
       ws.onmessage = (event) => {
         try {
           const message = JSON.parse(event.data);
-          if (message.type === "state") setState(message);
+          if (message.type === "state") {
+            setState(message);
+            if (Array.isArray(message.agent_events)) {
+              setEvents((previous) =>
+                mergeEvents(previous, message.agent_events),
+              );
+            }
+          }
           if (message.type === "agent.event") {
-            setEvents((previous) => [...previous.slice(-199), message.event]);
+            if (typeof message.seq === "number") {
+              setEvents((previous) =>
+                mergeEvents(previous, [
+                  { seq: message.seq, event: message.event },
+                ]),
+              );
+            } else {
+              setEvents((previous) => [
+                ...previous.slice(-199),
+                { seq: null, event: message.event },
+              ]);
+            }
           }
           if (message.type === "approval.request") {
             setApprovals((previous) => [
@@ -194,6 +226,8 @@ function summarize(value, limit = 320) {
 
 function AgentEventView({ event }) {
   switch (event.kind) {
+    case "user":
+      return <div className="msg user">{event.text}</div>;
     case "assistant":
       return <div className="msg assistant">{event.text}</div>;
     case "tool_call":
@@ -225,14 +259,12 @@ function AgentEventView({ event }) {
 
 function AgentPanel() {
   const [task, setTask] = useState("");
-  const [localTasks, setLocalTasks] = useState([]);
   const { connected, send, state, events, approvals } = useBridge();
   const running = state?.agent_running ?? false;
 
   const submit = () => {
     const text = task.trim();
     if (!text || running) return;
-    setLocalTasks((previous) => [...previous, text]);
     send({ type: "agent.ask", text });
     setTask("");
   };
@@ -256,18 +288,16 @@ function AgentPanel() {
       </div>
 
       <div className="agent-log">
-        {localTasks.length === 0 && events.length === 0 ? (
+        {events.length === 0 ? (
           <div className="empty">
             Ask the agent to do something in the current tab.
           </div>
         ) : null}
-        {localTasks.map((text, index) => (
-          <div className="msg user" key={`user-${index}`}>
-            {text}
-          </div>
-        ))}
-        {events.map((event, index) => (
-          <AgentEventView event={event} key={`event-${index}`} />
+        {events.map((item, index) => (
+          <AgentEventView
+            event={item.event}
+            key={item.seq ?? `event-${index}`}
+          />
         ))}
         {approvals.map((approval) => (
           <div className="approval" key={approval.id}>

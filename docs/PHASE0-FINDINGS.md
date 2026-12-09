@@ -327,6 +327,7 @@ Phase 0 的 Agent 面板做成了**右侧独立 CEF browser**，不是覆盖在�
 - 面板通过 WS 收到 `{"type":"approval.request","id","tool","arguments"}`，用户点击后回 `{"type":"approval.resolve","id","allow"}`；
 - `ApprovalBroker` 在 120s 内没有答复时按拒绝处理（fail closed）；
 - 面板的 Stop 发送 `agent.cancel`：设置 `CancelToken`、拒绝所有挂起审批，并在下一次模型/工具步骤前退出；
+- 面板会话历史保存在 `ChromeBridge` 内存中（最多 200 条 / 约 512KB），事件带单调 `seq`；重连/重载时通过 `state.agent_events` 合并恢复，应用重启后丢失；
 - headless `MANKONG_AGENT_TASK` smoke 没有 UI，使用 `AutoApprove`。
 
 实测（scripted）：
@@ -338,7 +339,7 @@ Phase 0 的 Agent 面板做成了**右侧独立 CEF browser**，不是覆盖在�
 限制：
 
 - 工具结果只做 320 字符截断展示；
-- 面板没有历史会话恢复；
+- 会话历史仅内存（200 条 / ~512KB），应用重启后丢失；
 - Agent 仍固定操作 active tab，没有多标签 crew。
 
 ### 2.16 跨平台基础工具 + CI
@@ -430,7 +431,7 @@ MANKONG_AUTOSWITCH_MS=3000 RUST_LOG=info target/bundle/mankong-desktop.app/Conte
 | React chrome UI | ✅ macOS（v0） | 标签/地址栏/Agent 入口 + WS 双向桥 |
 | Agent 面板 | ✅ macOS（v0） | 右侧 CEF 面板，流式事件/工具卡 |
 | 审批 / 取消 | ✅ macOS | 副作用工具 Allow/Deny；停止按钮拒绝挂起审批 |
-| 会话历史 | ⬜ | 下一步 |
+| 会话历史 | ✅ macOS | 面板内存历史，200 条/512KB，重载恢复 |
 | IME 组合输入 | 待人工 | 地址栏/内容 input 已具备；自动化不可靠 |
 | HTTPS 首次连接失败 | 观察 | `ERR_CONNECTION_CLOSED` 后重试成功；需排查代理/网络/证书路径 |
 | 总内存 ~830MB | 观察 | 3 个 browser；后续做标签丢弃/进程计数 |

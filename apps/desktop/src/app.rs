@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex};
 
 use cef::*;
-use serde_json::json;
+use serde_json::{json, Value};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
@@ -608,6 +608,7 @@ impl DesktopApp {
             "tabs": tabs,
             "agent": self.agent_open,
             "agent_running": self.agent_running,
+            "agent_events": bridge.agent_history(),
         }));
     }
 }
@@ -895,6 +896,12 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
 
                         self.agent_running = true;
                         self.publish_chrome_state();
+                        if let Some(bridge) = self.chrome_bridge.as_ref() {
+                            bridge.record_agent_event(json!({
+                                "kind": "user",
+                                "text": task,
+                            }));
+                        }
 
                         let approval: Arc<dyn mk_tools::ApprovalGate> =
                             match self.chrome_bridge.as_ref() {
@@ -916,10 +923,9 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
                         if let Some(forward) = bridge.clone() {
                             self.runtime.spawn(async move {
                                 while let Some(event) = event_rx.recv().await {
-                                    forward.publish(json!({
-                                        "type": "agent.event",
-                                        "event": event,
-                                    }));
+                                    forward.record_agent_event(
+                                        serde_json::to_value(event).unwrap_or(Value::Null),
+                                    );
                                 }
                             });
                         }
@@ -932,12 +938,9 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
                                 if !matches!(error, mk_agent::AgentError::Cancelled) {
                                     tracing::warn!(%error, "agent panel run failed");
                                     if let Some(bridge) = bridge.as_ref() {
-                                        bridge.publish(json!({
-                                            "type": "agent.event",
-                                            "event": {
-                                                "kind": "error",
-                                                "message": error.to_string(),
-                                            }
+                                        bridge.record_agent_event(json!({
+                                            "kind": "error",
+                                            "message": error.to_string(),
                                         }));
                                     }
                                 }

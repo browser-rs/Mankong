@@ -3,7 +3,7 @@
 //! Phase 0 transport: random loopback port + bearer token in the URL. The
 //! production path will move the UI to `mankong://` + CEF Message Router.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -51,6 +51,7 @@ pub struct ChromeBridge {
     pub url: String,
     state_tx: broadcast::Sender<Value>,
     approvals: Arc<ApprovalBroker>,
+    agent_history: Arc<Mutex<AgentHistory>>,
 }
 
 impl ChromeBridge {
@@ -66,6 +67,75 @@ impl ChromeBridge {
     /// Deny any pending approval, used when the user stops the run.
     pub fn deny_all_approvals(&self) {
         self.approvals.deny_all();
+    }
+
+    /// Append an agent event to the panel session history and broadcast it.
+    pub fn record_agent_event(&self, event: Value) {
+        let envelope = self
+            .agent_history
+            .lock()
+            .expect("agent history poisoned")
+            .push(event);
+        let mut payload = envelope;
+        payload["type"] = json!("agent.event");
+        let _ = self.state_tx.send(payload);
+    }
+
+    /// Snapshot of the current panel session, oldest first.
+    pub fn agent_history(&self) -> Vec<Value> {
+        self.agent_history
+            .lock()
+            .expect("agent history poisoned")
+            .snapshot()
+    }
+}
+
+/// Bounded, in-memory history for the Agent panel.
+///
+/// Events carry a monotonic `seq` so a reconnecting panel can merge the
+/// snapshot with events it already rendered without duplicates or reordering.
+#[derive(Default)]
+struct AgentHistory {
+    next_seq: u64,
+    bytes: usize,
+    entries: VecDeque<(usize, Value)>,
+}
+
+const MAX_AGENT_HISTORY_EVENTS: usize = 200;
+const MAX_AGENT_HISTORY_BYTES: usize = 512 * 1024;
+
+impl AgentHistory {
+    fn push(&mut self, event: Value) -> Value {
+        self.next_seq += 1;
+        let envelope = json!({
+            "seq": self.next_seq,
+            "event": event,
+        });
+        let bytes = serde_json::to_string(&envelope)
+            .map(|text| text.len())
+            .unwrap_or(0);
+        self.bytes += bytes;
+        self.entries.push_back((bytes, envelope));
+
+        while self.entries.len() > MAX_AGENT_HISTORY_EVENTS
+            || (self.bytes > MAX_AGENT_HISTORY_BYTES && self.entries.len() > 1)
+        {
+            if let Some((bytes, _)) = self.entries.pop_front() {
+                self.bytes = self.bytes.saturating_sub(bytes);
+            }
+        }
+
+        self.entries
+            .back()
+            .map(|(_, value)| value.clone())
+            .unwrap_or(Value::Null)
+    }
+
+    fn snapshot(&self) -> Vec<Value> {
+        self.entries
+            .iter()
+            .map(|(_, value)| value.clone())
+            .collect()
     }
 }
 
@@ -185,6 +255,7 @@ pub fn start(
     let token = uuid::Uuid::new_v4().to_string();
     let (state_tx, _) = broadcast::channel(64);
     let approvals = Arc::new(ApprovalBroker::new(state_tx.clone()));
+    let agent_history = Arc::new(Mutex::new(AgentHistory::default()));
 
     let state = AppState {
         token: token.clone(),
@@ -192,7 +263,6 @@ pub fn start(
         state_tx: state_tx.clone(),
         approvals: Arc::clone(&approvals),
     };
-
     let app = Router::new()
         .route("/", get(index))
         .route("/assets/{*path}", get(asset))
@@ -214,6 +284,7 @@ pub fn start(
         url: format!("http://127.0.0.1:{}/?token={}", addr.port(), token),
         state_tx,
         approvals,
+        agent_history,
     })
 }
 
@@ -374,5 +445,32 @@ mod tests {
         let _ = rx.recv().await.expect("approval request");
         broker.deny_all();
         assert!(!pending.await.expect("join"));
+    }
+
+    #[test]
+    fn agent_history_sequences_and_caps() {
+        let mut history = AgentHistory::default();
+        for index in 0..MAX_AGENT_HISTORY_EVENTS + 5 {
+            history.push(json!({ "kind": "assistant", "index": index }));
+        }
+
+        let snapshot = history.snapshot();
+        assert_eq!(snapshot.len(), MAX_AGENT_HISTORY_EVENTS);
+        assert_eq!(snapshot.first().unwrap()["seq"], 6);
+        assert_eq!(
+            snapshot.last().unwrap()["seq"],
+            (MAX_AGENT_HISTORY_EVENTS + 5) as u64
+        );
+    }
+
+    #[test]
+    fn agent_history_drops_oversized_old_entries() {
+        let mut history = AgentHistory::default();
+        history.push(json!({ "big": "x".repeat(MAX_AGENT_HISTORY_BYTES + 1) }));
+        history.push(json!({ "small": true }));
+
+        let snapshot = history.snapshot();
+        assert_eq!(snapshot.len(), 1);
+        assert_eq!(snapshot[0]["event"]["small"], true);
     }
 }

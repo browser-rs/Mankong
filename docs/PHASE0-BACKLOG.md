@@ -20,7 +20,7 @@
 | React chrome UI | ✅ macOS | 标签/地址栏/双向状态桥 |
 | Agent 面板 | ✅ macOS | 右侧 CEF + 流式事件/工具卡 |
 | 审批/取消 | ✅ macOS | 副作用工具 Allow/Deny；停止拒绝挂起审批 |
-| 会话历史 | ⬜ | 下一步 |
+| 会话历史 | ✅ macOS | 内存历史，重载恢复；重启丢失 |
 | 跨平台编译 + CI | ✅ CI | macOS 26 arm64、Windows x64、Linux x64/arm64 |
 | Release CI | ✅ CI | v* tag → macOS/Windows/Linux 包 |
 | Windows/Linux runtime | ⬜ | 仅 CI 编译，未实际运行 |
