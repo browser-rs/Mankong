@@ -20,6 +20,8 @@
 | React chrome UI | ✅ macOS | 标签/地址栏/双向状态桥 |
 | Agent 面板 | ✅ macOS | 右侧 CEF + 流式事件/工具卡 |
 | 审批/取消/历史 | ⬜ | 下一步 |
+| 跨平台编译 + CI | ✅ CI | macOS arm64/Intel、Windows x64、Linux 22/24 |
+| Windows/Linux runtime | ⬜ | 仅 CI 编译，未实际运行 |
 | C4–C8 | ⬜ | 下一步 |
 | B1–B4 | ⬜ | 尚未开始 |
 

@@ -335,6 +335,23 @@ Phase 0 的 Agent 面板做成了**右侧独立 CEF browser**，不是覆盖在�
 - 面板没有历史会话恢复；
 - Agent 仍固定操作 active tab，没有多标签 crew。
 
+### 2.16 跨平台基础工具 + CI
+
+- `native_view.rs` 现在按平台实现 child view 控制：
+  - macOS：`NSView setFrame` / `setHidden`；
+  - Windows：`SetWindowPos` / `ShowWindow`，bounds 乘 `scale_factor`；
+  - Linux：X11 `XMoveResizeWindow` / `XMapWindow` / `XUnmapWindow`。
+- `mankong-bundle` 按平台分发：
+  - macOS：`.app` + helper + framework；
+  - Windows/Linux：`build_util::{win,linux}`，把 CEF runtime 放到目标目录旁。
+- CI：`.github/workflows/ci.yml`
+  - quality：Chrome UI build + `dist` 未提交检查 + `cargo fmt`；
+  - build 矩阵：macOS arm64/Intel、Windows x64、Ubuntu 22.04/24.04；
+  - CEF 缓存在 `.cef`（`CEF_PATH`），首次约 1GB/平台；
+  - Clippy + 非 CEF 单测 + `cargo build -p mankong-desktop --bins`。
+- **状态**：Windows/Linux 目前只保证 CI 编译；尚未 runtime 验证。Windows CEF sandbox/bootstrap（Gate B）仍未实现。
+- Linux 只支持 X11/XWayland；Wayland 窗口化会 panic。
+
 ---
 
 ## 3. 当前代码结构

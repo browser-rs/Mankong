@@ -290,6 +290,11 @@ impl DesktopApp {
 
     fn resize_browsers(&self) {
         let (width, height) = self.window_dip_size();
+        let scale = self
+            .window
+            .as_ref()
+            .map(|window| window.scale_factor())
+            .unwrap_or(1.0);
 
         if let Some(chrome) = self.chrome.as_ref() {
             if let Some(browser) = chrome
@@ -306,6 +311,7 @@ impl DesktopApp {
                     0.0,
                     width,
                     CHROME_HEIGHT.min(height),
+                    scale,
                 );
             }
         }
@@ -333,6 +339,7 @@ impl DesktopApp {
                     CHROME_HEIGHT,
                     content_width,
                     content_height,
+                    scale,
                 );
                 crate::native_view::set_browser_hidden(browser, hidden);
             }
@@ -353,6 +360,7 @@ impl DesktopApp {
                     CHROME_HEIGHT,
                     AGENT_WIDTH,
                     content_height,
+                    scale,
                 );
                 crate::native_view::set_browser_hidden(browser, !self.agent_open);
             }
@@ -372,6 +380,11 @@ impl DesktopApp {
         }
 
         let (width, height) = self.window_dip_size();
+        let scale = self
+            .window
+            .as_ref()
+            .map(|window| window.scale_factor())
+            .unwrap_or(1.0);
         let content_height = (height - CHROME_HEIGHT).max(1.0);
         let content_width = if self.agent_open && width > AGENT_WIDTH {
             width - AGENT_WIDTH
@@ -401,6 +414,7 @@ impl DesktopApp {
                         CHROME_HEIGHT,
                         content_width,
                         content_height,
+                        scale,
                     );
                     crate::native_view::set_browser_hidden(browser, false);
                     if let Some(host) = browser.host() {
@@ -1068,7 +1082,7 @@ fn raw_parent(window: &Window) -> cef::sys::cef_window_handle_t {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
     match window.window_handle().expect("window handle").as_raw() {
-        RawWindowHandle::Win32(handle) => handle.hwnd.get() as *mut std::ffi::c_void,
+        RawWindowHandle::Win32(handle) => cef::sys::HWND(handle.hwnd.get() as *mut _),
         other => panic!("unsupported Windows raw window handle: {other:?}"),
     }
 }

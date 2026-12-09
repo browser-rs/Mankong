@@ -1,6 +1,6 @@
 # AGENTS.md — Mankong
 
-Cross-platform Agent-native browser. Current stage: **Phase 0 (CEF + winit)**. Only macOS arm64 is verified; Windows/Linux and Gate B are not started.
+Cross-platform Agent-native browser. Current stage: **Phase 0 (CEF + winit)**. macOS arm64 is runtime-verified; Windows/Linux compile through CI but are not runtime-verified yet.
 
 ## Fast verification
 
@@ -67,7 +67,7 @@ apps/desktop        winit shell, CEF panes, layout, macOS shims, loopback UI ser
   src/chrome_server loopback HTTP + WebSocket for the React UI
   src/mac_pump.rs   CFRunLoopTimer CEF pump
   src/mac_app.rs    NSApplication CefAppProtocol shim + sendEvent swizzle
-  src/native_view.rs child NSView bounds/hidden
+  src/native_view.rs per-platform child view bounds/hidden
 crates/mk-proto     shared types (ElementRef/Rect/HostEvent)
 crates/mk-page      Observation/Action/Verdict/AxNode
 crates/mk-host-cef  cdp.rs (CdpSession), page.rs (observe/act/verify)
@@ -80,6 +80,15 @@ packages/chrome-ui  React chrome + right-side Agent panel (?view=agent)
 - Agent panel is a separate right-side CEF browser (360 DIP), not an overlay. Opening it shrinks content width.
 - Rust→UI state: `active`, `tabs`, `url`, `loading`, `agent`, `agent_running`. UI→Rust: `tab.select`, `navigate`, `command`, `agent.toggle`, `agent.ask`, `state.request`.
 - Agent events: `assistant` / `tool_call` / `tool_result` / `finished` / `error`.
+
+## Cross-platform + CI
+
+- `native_view.rs` implements macOS `NSView setFrame`/`setHidden`, Windows `SetWindowPos`/`ShowWindow`, Linux X11 `XMoveResizeWindow`/`XMapWindow`/`XUnmapWindow`. Linux requires X11/XWayland; Wayland windowed mode is not supported.
+- Windows child bounds are multiplied by `scale_factor`; macOS/Linux use DIP/X11 coordinates.
+- `mankong-bundle` cfg-dispatches to `build_util::mac` / `build_util::win` / `build_util::linux`.
+- **Windows CEF sandbox/bootstrap (Gate B) is not implemented.** Do not claim Windows is production-safe.
+- CI is `.github/workflows/ci.yml`: macOS arm64 + Intel, Windows x64, Ubuntu 22.04/24.04. CEF is cached in `.cef` through `CEF_PATH`; first run downloads ~1 GB per platform.
+- CI's quality job rebuilds `packages/chrome-ui` and fails if committed `dist/` is stale. Always rerun `bun run build` after UI edits.
 
 ## CEF + winit non-negotiables
 

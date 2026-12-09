@@ -26,7 +26,6 @@ cef = { version = "156", features = ["build-util"] }
 winit = "0.30"
 raw-window-handle = "0.6"
 anyhow = "1"
-semver = "1"
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -47,3 +46,10 @@ mk-agent = { path = "../../crates/mk-agent" }
 core-foundation = "0.9"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSGeometry"] }
+semver = "1"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11-dl = "2"

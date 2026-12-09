@@ -64,15 +64,31 @@ cargo check -p mankong-desktop
 
 首次构建会编译 CEF 的 C++ wrapper，耗时较长（20–40 分钟）。
 
-## 运行（macOS）
+## 运行
 
-CEF 在 macOS 上需要 `.app` bundle 和 helper app。打包流程接入后使用：
+macOS：
 
 ```bash
 ./scripts/bundle-macos.sh
 ```
 
-在此之前，直接 `cargo run` 会因为没有 `Contents/Frameworks` 而无法加载 CEF。
+Windows / Linux：
+
+```bash
+cargo run --bin mankong-bundle -- mankong-desktop target/bundle
+# 然后运行 target/bundle/mankong-desktop（Windows 为 .exe）
+```
+
+CEF 在 macOS 上需要 `.app` bundle 和 helper app；直接 `cargo run -p mankong-desktop` 会因为没有 `Contents/Frameworks` 而无法加载 CEF。
+
+## 跨平台与 CI
+
+- macOS arm64 是当前唯一 runtime 验证过的平台；Windows/Linux 已通过 CI 编译，但尚未 runtime 验证。
+- `native_view.rs` 已实现 Windows（`SetWindowPos`/`ShowWindow`）和 Linux X11（`XMoveResizeWindow`/`XMapWindow`）子视图控制；Linux 需要 X11/XWayland，Wayland 窗口化暂不支持。
+- `mankong-bundle` 会按平台分发：macOS 生成 `.app`+helper，Windows/Linux 把 CEF runtime 放到目标目录旁。
+- Windows CEF sandbox/bootstrap（Gate B）尚未实现，不要把 Windows 构建当作生产安全版本。
+- CI：`.github/workflows/ci.yml`，覆盖 macOS arm64/Intel、Windows x64、Ubuntu 22.04/24.04；CEF 二进制缓存在 `.cef`。
+- CI 会重新构建 `packages/chrome-ui` 并检查 `dist/` 是否最新；改 UI 后必须重新 `bun run build`。
 
 ## 运行 Agent smoke
 
