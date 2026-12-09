@@ -48,6 +48,7 @@ pub struct DesktopApp {
     cef_app: Option<cef::App>,
     cef_initialized: bool,
     runtime: tokio::runtime::Runtime,
+    chrome_url: String,
     autoswitch_started: bool,
     #[cfg(target_os = "macos")]
     pump_timer: Option<core_foundation::runloop::CFRunLoopTimer>,
@@ -55,6 +56,19 @@ pub struct DesktopApp {
 
 impl DesktopApp {
     pub fn new(args: cef::args::Args, pump: Pump, proxy: EventLoopProxy<UserEvent>) -> Self {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("failed to create tokio runtime");
+
+        let chrome_url = match crate::chrome_server::start(proxy.clone(), runtime.handle()) {
+            Ok(url) => url,
+            Err(error) => {
+                tracing::warn!(%error, "failed to start chrome UI server; using placeholder");
+                CHROME_URL.to_string()
+            }
+        };
+
         Self {
             args,
             pump,
@@ -65,10 +79,8 @@ impl DesktopApp {
             active: 0,
             cef_app: None,
             cef_initialized: false,
-            runtime: tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .build()
-                .expect("failed to create tokio runtime"),
+            runtime,
+            chrome_url,
             autoswitch_started: false,
             #[cfg(target_os = "macos")]
             pump_timer: None,
@@ -156,7 +168,7 @@ impl DesktopApp {
 
         let (width, height) = self.window_dip_size();
         self.chrome = Some(self.create_pane(
-            CHROME_URL,
+            &self.chrome_url,
             PaneLayout {
                 x: 0.0,
                 y: 0.0,
@@ -394,6 +406,16 @@ impl DesktopApp {
                 .is_some()
         })
     }
+
+    fn active_page(&self) -> Option<Arc<mk_host_cef::PageSession>> {
+        self.contents.get(self.active).and_then(|pane| {
+            pane.state
+                .lock()
+                .expect("browser state poisoned")
+                .cdp_page
+                .clone()
+        })
+    }
 }
 
 impl ApplicationHandler<UserEvent> for DesktopApp {
@@ -599,6 +621,67 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
                         Err(error) => tracing::warn!(%error, "CDP smoke: observe failed"),
                     }
                 });
+            }
+            UserEvent::ChromeCommand(value) => {
+                let kind = value
+                    .get("type")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("");
+                match kind {
+                    "tab.select" => {
+                        if let Some(index) = value.get("index").and_then(|value| value.as_u64()) {
+                            self.switch_content(index as usize);
+                        }
+                    }
+                    "navigate" => {
+                        if let Some(url) = value.get("url").and_then(|value| value.as_str()) {
+                            if let Some(page) = self.active_page() {
+                                let session = page.cdp().clone();
+                                let url = url.to_string();
+                                self.runtime.spawn(async move {
+                                    if let Err(error) =
+                                        session.send("Page.navigate", json!({ "url": url })).await
+                                    {
+                                        tracing::warn!(%error, "chrome navigate failed");
+                                    }
+                                });
+                            }
+                        }
+                    }
+                    "command" => {
+                        let name = value
+                            .get("name")
+                            .and_then(|value| value.as_str())
+                            .unwrap_or("");
+                        if let Some(page) = self.active_page() {
+                            let session = page.cdp().clone();
+                            let expression = match name {
+                                "back" => Some("history.back()"),
+                                "forward" => Some("history.forward()"),
+                                "reload" => Some("location.reload()"),
+                                _ => None,
+                            };
+                            if let Some(expression) = expression {
+                                self.runtime.spawn(async move {
+                                    let _ = session
+                                        .send(
+                                            "Runtime.evaluate",
+                                            json!({ "expression": expression }),
+                                        )
+                                        .await;
+                                });
+                            }
+                        }
+                    }
+                    "agent.toggle" => {
+                        let open = value
+                            .get("open")
+                            .and_then(|value| value.as_bool())
+                            .unwrap_or(false);
+                        tracing::info!(open, "chrome UI toggled agent");
+                    }
+                    other => tracing::debug!(other, "unknown chrome command"),
+                }
             }
             UserEvent::RunAgent => {
                 let task = std::env::var("MANKONG_AGENT_TASK").unwrap_or_default();

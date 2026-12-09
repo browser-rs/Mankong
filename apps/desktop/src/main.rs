@@ -11,6 +11,7 @@
 mod app;
 mod cef_app;
 mod cef_client;
+mod chrome_server;
 #[cfg(target_os = "macos")]
 mod mac_app;
 #[cfg(target_os = "macos")]
@@ -33,6 +34,7 @@ pub enum UserEvent {
     FocusChrome,
     CdpSmoke,
     RunAgent,
+    ChromeCommand(serde_json::Value),
 }
 
 fn main() {

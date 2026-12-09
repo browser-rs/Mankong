@@ -13,7 +13,7 @@
 
 ## 当前状态
 
-**A1/A2/A4/A5 + C1/C2/C3 + 最小 Agent loop 已在 macOS arm64 通过首轮验收**：winit 窗口 + chrome browser + 两个 content browser + external pump；窗口 resize；标签切换；CDP session；稳定 ref + epoch 的结构化观测；AX 融合；观测缓存；真实点击 + before/after 核验；导航后旧 ref 返回 `StaleRef`；`mk-tools` + `mk-agent` 跑通 scripted 和真实 Qwen3.8-Flash-Next（OpenAI / Anthropic 两条适配器）任务。空闲 CPU 约 4.2%（主进程）/ 4.7%（含 helper），主进程 RSS 约 190MB，bundle 约 339MB。IME 组合输入仍需人工验证。
+**A1/A2/A4/A5 + C1/C2/C3 + 最小 Agent loop + React chrome UI 已在 macOS arm64 通过首轮验收**：winit 窗口 + React chrome（标签/地址栏/Agent 入口）+ 两个 content browser + external pump；窗口 resize；标签切换；CDP session；稳定 ref + epoch 的结构化观测；AX 融合；观测缓存；真实点击 + before/after 核验；导航后旧 ref 返回 `StaleRef`；`mk-tools` + `mk-agent` 跑通 scripted 和真实 Qwen3.8-Flash-Next（OpenAI / Anthropic 两条适配器）任务。空闲 CPU 约 4.2%（主进程）/ 4.7%（含 helper），主进程 RSS 约 190MB，bundle 约 339MB。IME 组合输入仍需人工验证。
 
 已搭好最小工作区：
 
@@ -23,10 +23,11 @@ crates/mk-proto     # 共享协议类型
 crates/mk-page      # 观测/动作/核验类型
 crates/mk-host-cef  # CEF host / CDP 会话 / observe / act
 crates/mk-tools     # Agent 工具注册表 + 执行
-crates/mk-agent     # 最小 Agent loop + Scripted/OpenAI 模型
+crates/mk-agent     # 最小 Agent loop + Scripted/OpenAI/Anthropic 模型
+packages/chrome-ui  # React + Vite chrome UI（构建到 dist 后嵌入二进制）
 ```
 
-当前目标：**把 observe/act 暴露成工具，用最小 Agent loop 跑第一条真实任务**。
+当前目标：**把 chrome UI 接到真实浏览器状态，并继续补 Agent 面板与多标签能力**。
 
 ## 前置依赖
 
@@ -43,6 +44,19 @@ brew install cmake ninja
 ```
 
 ## 构建
+
+Chrome UI：
+
+```bash
+cd packages/chrome-ui
+bun install
+bun run build
+cd ../..
+```
+
+`dist/` 会通过 `rust-embed` 编进二进制；改了 UI 后需要重新执行 `bun run build` 再 `cargo build`。
+
+Rust：
 
 ```bash
 cargo check -p mankong-desktop

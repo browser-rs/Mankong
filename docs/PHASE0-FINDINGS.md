@@ -274,6 +274,33 @@ export MANKONG_MODEL=anthropic
 - 没有多标签/多任务调度、审批 UI、预算控制；
 - `finish` 的 summary 目前会把工具 JSON 原样带出。
 
+### 2.14 React chrome UI + 本地桥
+
+Phase 0 的 chrome 层已经从 data URL 占位页换成真实 React UI：
+
+- `packages/chrome-ui`：React + Vite，构建到 `dist/`；
+- `rust-embed` 把 `dist` 嵌进桌面二进制；
+- 桌面进程启动一个 loopback HTTP + WebSocket 服务（随机端口 + UUID token）；
+- chrome browser 加载 `http://127.0.0.1:<port>/?token=...`；
+- UI 通过 WebSocket 发送命令：
+  - `tab.select { index }` → 切换 content browser；
+  - `navigate { url }` → 当前标签 `Page.navigate`；
+  - `command { name: back|forward|reload }` → 当前标签历史/刷新；
+  - `agent.toggle { open }` → 目前只记录日志。
+
+实测：
+
+- UI 正常渲染：标签栏（Example / Tab B / +）、地址栏、Agent 按钮、`bridge` 连接状态；
+- 通过 WS 发送 `tab.select index=1`，桌面端成功切换 content 到 Tab B，截图确认；
+- chrome UI 与内容 browser 分层正常（88px chrome + 下方 content）。
+
+安全/边界：
+
+- 目前只绑 `127.0.0.1`，随机端口 + token；这是 Phase 0 开发路径；
+- 生产化仍建议改成 `mankong://ui` + CEF Message Router，避免本地 HTTP 端口；
+- UI 状态目前是单向命令（UI → Rust），Rust 还没把 active tab/URL/title 推回 UI；
+- Agent 面板还没有真正展开，只保留了入口和命令。
+
 ---
 
 ## 3. 当前代码结构
@@ -287,9 +314,12 @@ apps/desktop/
 ├─ src/mac_app.rs       # NSApplication CefAppProtocol shim + sendEvent swizzle
 ├─ src/mac_pump.rs      # CFRunLoopTimer 泵
 ├─ src/native_view.rs   # child NSView bounds / hidden
+├─ src/chrome_server.rs # loopback HTTP + WS bridge for chrome UI
 ├─ src/pump.rs          # 泵调度、防 busy-loop、idle 兜底
 ├─ src/bin/mankong-helper.rs   # macOS helper 进程
 └─ src/bin/mankong-bundle.rs   # 本地 .app 打包器
+
+packages/chrome-ui/     # React + Vite chrome UI (dist embedded)
 
 crates/mk-host-cef/
 ├─ src/cdp.rs           # DevTools observer + CdpSession actor
@@ -335,10 +365,13 @@ MANKONG_AUTOSWITCH_MS=3000 RUST_LOG=info target/bundle/mankong-desktop.app/Conte
 | C2 结构化观测 | ✅ macOS（v0） | example.com 1 元素 / 1301 字 |
 | C3 动作 + 核验 | ✅ macOS（v0） | 点击 Learn more → Verified |
 | 最小 Agent loop | ✅ macOS | scripted 2 步；真实 Qwen3.8 3 步 |
+| React chrome UI | ✅ macOS（v0） | 标签/地址栏/Agent 入口 + WS 桥 |
+| UI ↔ Rust 状态回推 | ⬜ | 目前只有 UI → Rust 命令 |
+| Agent 面板 | ⬜ | 只有按钮和日志 |
 | IME 组合输入 | 待人工 | 地址栏/内容 input 已具备；自动化不可靠 |
 | HTTPS 首次连接失败 | 观察 | `ERR_CONNECTION_CLOSED` 后重试成功；需排查代理/网络/证书路径 |
 | 总内存 ~830MB | 观察 | 3 个 browser；后续做标签丢弃/进程计数 |
 | release keychain | 未验 | 目前 debug 用 mock keychain |
 | Windows/Linux | 未验 | Gate B 尚未开始 |
 
-建议下一步：用真实 OpenAI 兼容 key 跑一轮模型驱动任务；或补多标签 Agent、审批 UI、预算/轨迹。Windows/Linux 的 A4/A5 与 Gate B 仍待做。
+建议下一步：补 UI ↔ Rust 状态回推（active tab / URL / title）、真正的 Agent 面板、`mankong://` + Message Router；再跑多标签 Agent 与审批/预算/轨迹。Windows/Linux 的 A4/A5 与 Gate B 仍待做。
