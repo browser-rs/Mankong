@@ -1460,7 +1460,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "mankong-desktop"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1558,7 +1558,7 @@ dependencies = [
 
 [[package]]
 name = "mk-agent"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "async-trait",
  "mk-host-cef",
@@ -1573,7 +1573,7 @@ dependencies = [
 
 [[package]]
 name = "mk-host-cef"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "cef",
  "mk-page",
@@ -1587,7 +1587,7 @@ dependencies = [
 
 [[package]]
 name = "mk-page"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "mk-proto",
  "serde",
@@ -1595,14 +1595,14 @@ dependencies = [
 
 [[package]]
 name = "mk-proto"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "mk-tools"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "async-trait",
  "mk-host-cef",

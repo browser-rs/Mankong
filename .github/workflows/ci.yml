@@ -2,6 +2,8 @@ name: CI
 
 on:
   push:
+    branches:
+      - "**"
   pull_request:
   workflow_dispatch:
 
@@ -35,6 +37,26 @@ jobs:
 
       - name: Rustfmt
         run: cargo fmt --all -- --check
+
+      - name: Check version scheme
+        shell: bash
+        run: |
+          version="$(awk '
+            /^\[workspace\.package\]/ { section = 1; next }
+            /^\[/ { section = 0 }
+            section && /^version = "/ {
+              value = $0
+              sub(/^version = "/, "", value)
+              sub(/"$/, "", value)
+              print value
+              exit
+            }
+          ' Cargo.toml)"
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$ ]]; then
+            echo "invalid base-100 version: '${version}' (expected e.g. 0.0.1, minor/patch <= 99)" >&2
+            exit 1
+          fi
+          echo "version: ${version}"
 
   build:
     name: ${{ matrix.name }}

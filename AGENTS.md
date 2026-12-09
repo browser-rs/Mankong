@@ -34,6 +34,16 @@ target/bundle/mankong-desktop.app/Contents/MacOS/mankong-desktop
 
 If you change `packages/chrome-ui/src`, rerun `bun run build` before rebuilding Rust. Never hand-edit `packages/chrome-ui/dist`.
 
+## Versioning
+
+Workspace version lives in `Cargo.toml` under `[workspace.package]`; crates inherit it. The scheme is base-100:
+
+- Starts at `0.0.1`.
+- `0.0.99` → `0.1.0`; `0.99.99` → `1.0.0`.
+- Minor and patch never exceed 99; each 100 releases carry one position left.
+
+Bump with `./scripts/bump-version.sh` (updates `Cargo.toml` and `Cargo.lock`); `--dry-run` prints the next version. Release tags are `v<version>` and must match `Cargo.toml`; the release workflow enforces this. CI rejects minor/patch > 99.
+
 ## Smoke tests
 
 ```bash
@@ -80,8 +90,8 @@ packages/chrome-ui  React chrome + right-side Agent panel (?view=agent)
 
 - Chrome UI is served over `127.0.0.1` HTTP + WebSocket with a random port and UUID token. `mankong://` + CEF Message Router is **not** implemented yet.
 - Agent panel is a separate right-side CEF browser (360 DIP), not an overlay. Opening it shrinks content width.
-- Rust→UI state: `active`, `tabs`, `url`, `loading`, `agent`, `agent_running`. UI→Rust: `tab.select`, `navigate`, `command`, `agent.toggle`, `agent.ask`, `state.request`.
-- Agent events: `assistant` / `tool_call` / `tool_result` / `finished` / `error`.
+- Rust→UI state: `active`, `tabs`, `url`, `loading`, `agent`, `agent_running`, `agent_events`. UI→Rust: `tab.select`, `navigate`, `command`, `agent.toggle`, `agent.ask`, `agent.cancel`, `approval.resolve`, `state.request`.
+- Agent events: `assistant` / `user` / `tool_call` / `tool_result` / `finished` / `cancelled` / `error`. Side-effecting tools go through `mk_tools::ApprovalGate`; the panel answers `approval.resolve`.
 
 ## Cross-platform + CI
 

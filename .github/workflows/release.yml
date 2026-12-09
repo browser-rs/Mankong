@@ -40,6 +40,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify tag matches workspace version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          version="$(awk '
+            /^\[workspace\.package\]/ { section = 1; next }
+            /^\[/ { section = 0 }
+            section && /^version = "/ {
+              value = $0
+              sub(/^version = "/, "", value)
+              sub(/"$/, "", value)
+              print value
+              exit
+            }
+          ' Cargo.toml)"
+          tag="${GITHUB_REF_NAME#v}"
+          if [[ "$tag" != "$version" ]]; then
+            echo "tag v${tag} does not match Cargo.toml version ${version}" >&2
+            exit 1
+          fi
+          echo "release version: ${version}"
+
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest

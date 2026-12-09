@@ -29,6 +29,19 @@ packages/chrome-ui  # React + Vite chrome UI（构建到 dist 后嵌入二进制
 
 当前目标：**做多标签 Agent 与 `mankong://` 生产化桥；会话历史目前仅内存**。
 
+## 版本规划
+
+- 工作区版本在 `Cargo.toml` 的 `[workspace.package].version`，所有 crate 继承；当前从 **`0.0.1`** 开始。
+- 采用 base-100：`0.0.1` → … → `0.0.99` → `0.1.0` → … → `0.99.99` → `1.0.0`；minor/patch 不超过 99。
+- 升级版本：
+
+```bash
+./scripts/bump-version.sh          # 写入 Cargo.toml + Cargo.lock
+./scripts/bump-version.sh --dry-run
+```
+
+- 发布 tag 必须是 `v<version>`，并与 `Cargo.toml` 一致；release workflow 会校验，CI 会拒绝 minor/patch > 99。
+
 ## 前置依赖
 
 - Rust stable（1.85+）
