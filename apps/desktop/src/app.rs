@@ -17,7 +17,7 @@ use crate::cef_client::{BrowserState, MankongClient, SharedBrowser};
 use crate::pump::{self, Pump};
 use crate::UserEvent;
 
-const CHROME_HEIGHT: f64 = 112.0;
+const CHROME_HEIGHT: f64 = 72.0;
 const AGENT_WIDTH: f64 = 360.0;
 
 const CHROME_URL: &str = "data:text/html,%3Ctitle%3EMankong%3C%2Ftitle%3E%3Cbody%20style%3D%22margin%3A0%3Bbackground%3Argb(30%2C30%2C30)%3Bcolor%3Awhite%3Bfont-family%3A-apple-system%22%3E%3Cdiv%20style%3D%22height%3A88px%3Bdisplay%3Aflex%3Balign-items%3Acenter%3Bgap%3A8px%3Bpadding%3A0%2012px%22%3E%3Cbutton%3E%26lt%3B%3C%2Fbutton%3E%3Cinput%20placeholder%3D%22Search%20or%20enter%20URL%22%20style%3D%22flex%3A1%3Bheight%3A28px%3Bborder-radius%3A14px%3Bpadding%3A0%2012px%22%3E%3C%2Fdiv%3E%3C%2Fbody%3E";
@@ -27,18 +27,16 @@ const CONTENT_B_URL: &str = "data:text/html,%3Ctitle%3ETab%20B%3C%2Ftitle%3E%3Cb
 const NEW_TAB_URL: &str = concat!(
     "data:text/html;base64,",
     "PCFkb2N0eXBlIGh0bWw+CjxodG1sPjxoZWFkPjxtZXRhIGNoYXJzZXQ9InV0Zi04Ij48dGl0bGU+TmV3IFRhYjwvdGl0bGU+",
-    "CjxzdHlsZT4KaHRtbCxib2R5e2hlaWdodDoxMDAlO21hcmdpbjowfQpib2R5e2Rpc3BsYXk6ZmxleDthbGlnbi1pdGVtczpj",
-    "ZW50ZXI7anVzdGlmeS1jb250ZW50OmNlbnRlcjtiYWNrZ3JvdW5kOnJhZGlhbC1ncmFkaWVudCgxMjAlIDgwJSBhdCA1MCUg",
-    "MCUsIzI2MjYzMyAwJSwjMTcxNzFiIDY1JSk7Y29sb3I6I2U4ZThlZjtmb250LWZhbWlseTotYXBwbGUtc3lzdGVtLEJsaW5r",
-    "TWFjU3lzdGVtRm9udCwiU2Vnb2UgVUkiLHNhbnMtc2VyaWZ9Ci53cmFwe3RleHQtYWxpZ246Y2VudGVyO3RyYW5zZm9ybTp0",
-    "cmFuc2xhdGVZKC02dmgpfQoubG9nb3t3aWR0aDo1OHB4O2hlaWdodDo1OHB4O21hcmdpbjowIGF1dG8gMThweDtib3JkZXIt",
-    "cmFkaXVzOjE3cHg7YmFja2dyb3VuZDpsaW5lYXItZ3JhZGllbnQoMTQ1ZGVnLCM3YzhjZmYsI2IwN2NmZik7ZGlzcGxheTpn",
-    "cmlkO3BsYWNlLWl0ZW1zOmNlbnRlcjtmb250LXdlaWdodDo3MDA7Zm9udC1zaXplOjI2cHg7Y29sb3I6I2ZmZjtib3gtc2hh",
-    "ZG93OjAgMThweCA1MHB4IHJnYmEoMTI0LDE0MCwyNTUsLjM1KX0KaDF7Zm9udC1zaXplOjIycHg7Zm9udC13ZWlnaHQ6NjAw",
-    "O21hcmdpbjowIDAgOHB4O2xldHRlci1zcGFjaW5nOi4wMWVtfQpwe21hcmdpbjowO2NvbG9yOiM4ZjhmOWM7Zm9udC1zaXpl",
-    "OjEzcHh9Cjwvc3R5bGU+PC9oZWFkPgo8Ym9keT48ZGl2IGNsYXNzPSJ3cmFwIj48ZGl2IGNsYXNzPSJsb2dvIj5NPC9kaXY+",
-    "PGgxPk1hbmtvbmc8L2gxPjxwPlR5cGUgYSBVUkwgYWJvdmUsIG9yIGFzayB0aGUgQWdlbnQgdG8gdGFrZSBvdmVyLjwvcD48",
-    "L2Rpdj48L2JvZHk+PC9odG1sPg==",
+    "CjxzdHlsZT4KaHRtbCxib2R5e2hlaWdodDoxMDAlO21hcmdpbjowfQpib2R5e2JhY2tncm91bmQ6IzFiMWIxZTtjb2xvcjoj",
+    "ZWRlZGYxO2ZvbnQtZmFtaWx5Oi1hcHBsZS1zeXN0ZW0sQmxpbmtNYWNTeXN0ZW1Gb250LCJTZWdvZSBVSSIsc2Fucy1zZXJp",
+    "Zn0KLndyYXB7cG9zaXRpb246Zml4ZWQ7aW5zZXQ6MDtkaXNwbGF5OmZsZXg7YWxpZ24taXRlbXM6Y2VudGVyO2p1c3RpZnkt",
+    "Y29udGVudDpjZW50ZXJ9Ci5jYXJke3RleHQtYWxpZ246Y2VudGVyfQoubG9nb3t3aWR0aDozNHB4O2hlaWdodDozNHB4O21h",
+    "cmdpbjowIGF1dG8gMTJweDtib3JkZXI6MXB4IHNvbGlkICMzYTNhNDA7Ym9yZGVyLXJhZGl1czo4cHg7ZGlzcGxheTpncmlk",
+    "O3BsYWNlLWl0ZW1zOmNlbnRlcjtmb250LXNpemU6MTRweDtmb250LXdlaWdodDo2MDA7Y29sb3I6I2M5YzlkMTtiYWNrZ3Jv",
+    "dW5kOiMyMzIzMjd9Cmgxe21hcmdpbjowO2ZvbnQtc2l6ZToxNHB4O2ZvbnQtd2VpZ2h0OjYwMH0KcHttYXJnaW46NXB4IDAg",
+    "MDtmb250LXNpemU6MTEuNXB4O2NvbG9yOiM3Nzc3N2Z9Cjwvc3R5bGU+PC9oZWFkPgo8Ym9keT48ZGl2IGNsYXNzPSJ3cmFw",
+    "Ij48ZGl2IGNsYXNzPSJjYXJkIj48ZGl2IGNsYXNzPSJsb2dvIj5NPC9kaXY+PGgxPk1hbmtvbmc8L2gxPjxwPk5ldyBUYWI8",
+    "L3A+PC9kaXY+PC9kaXY+PC9ib2R5PjwvaHRtbD4=",
 );
 
 struct Pane {
@@ -630,6 +628,7 @@ impl DesktopApp {
             "agent": self.agent_open,
             "agent_running": self.agent_running,
             "agent_events": bridge.agent_history(),
+            "custom_chrome": cfg!(target_os = "macos"),
         }));
     }
 }
@@ -644,17 +643,21 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
             .with_title("Mankong")
             .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 800.0));
 
-        // The tab strip carries the document title; avoid duplicating it in
-        // the native macOS title bar.
+        // Frameless on macOS: the chrome UI draws its own window controls and
+        // declares draggable regions with `-webkit-app-region: drag`.
         #[cfg(target_os = "macos")]
-        let attributes = {
-            use winit::platform::macos::WindowAttributesExtMacOS;
-            attributes.with_title_hidden(true)
-        };
+        let attributes = attributes.with_decorations(false).with_transparent(true);
 
         let window = event_loop
             .create_window(attributes)
             .expect("failed to create winit window");
+
+        #[cfg(target_os = "macos")]
+        {
+            crate::mac_window::round_corners(&window);
+            crate::mac_drag::install(&window);
+        }
+
         self.window = Some(window);
 
         self.initialize_cef();
@@ -683,7 +686,7 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
         }
     }
 
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
             UserEvent::CefReady => {
                 tracing::info!("CEF context ready");
@@ -1063,6 +1066,20 @@ impl ApplicationHandler<UserEvent> for DesktopApp {
                                 bridge.deny_all_approvals();
                             }
                             tracing::info!("agent cancel requested");
+                        }
+                    }
+                    "window.close" => {
+                        self.close_all_browsers();
+                        event_loop.exit();
+                    }
+                    "window.minimize" => {
+                        if let Some(window) = self.window.as_ref() {
+                            window.set_minimized(true);
+                        }
+                    }
+                    "window.toggle_maximize" => {
+                        if let Some(window) = self.window.as_ref() {
+                            window.set_maximized(!window.is_maximized());
                         }
                     }
                     other => tracing::debug!(other, "unknown chrome command"),

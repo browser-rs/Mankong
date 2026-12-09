@@ -15,7 +15,11 @@ mod chrome_server;
 #[cfg(target_os = "macos")]
 mod mac_app;
 #[cfg(target_os = "macos")]
+mod mac_drag;
+#[cfg(target_os = "macos")]
 mod mac_pump;
+#[cfg(target_os = "macos")]
+mod mac_window;
 mod native_view;
 mod pump;
 

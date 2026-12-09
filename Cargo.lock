@@ -1465,6 +1465,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
+ "block2 0.6.2",
  "cef",
  "core-foundation",
  "futures-util",

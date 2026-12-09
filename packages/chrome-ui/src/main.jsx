@@ -111,7 +111,7 @@ function TabIcon({ tab }) {
   if (!host) {
     return (
       <span className="favicon generic">
-        <Icon name="page" size={11} />
+        <Icon name="page" size={10} />
       </span>
     );
   }
@@ -234,6 +234,7 @@ function Chrome() {
   const loading = tabs.some((tab) => tab.loading);
   const activeUrl = state?.url ?? tabs[activeLocal]?.url ?? "";
   const secure = String(activeUrl).startsWith("https://");
+  const customChrome = state?.custom_chrome ?? false;
 
   useEffect(() => {
     if (!editing && state) {
@@ -283,7 +284,29 @@ function Chrome() {
 
   return (
     <div className="chrome">
-      <div className="tabbar">
+      <div className={`tabbar ${customChrome ? "custom" : ""}`}>
+        {customChrome ? (
+          <div className="window-controls">
+            <button
+              className="wc close"
+              title="Close"
+              aria-label="Close window"
+              onClick={() => send({ type: "window.close" })}
+            />
+            <button
+              className="wc minimize"
+              title="Minimize"
+              aria-label="Minimize window"
+              onClick={() => send({ type: "window.minimize" })}
+            />
+            <button
+              className="wc maximize"
+              title="Zoom"
+              aria-label="Maximize window"
+              onClick={() => send({ type: "window.toggle_maximize" })}
+            />
+          </div>
+        ) : null}
         <div className="tab-scroll" role="tablist" aria-label="Tabs">
           {tabs.map((tab, index) => {
             const tabIndex = tab.index ?? index;
@@ -308,7 +331,7 @@ function Chrome() {
                     title="Close tab (⌘W)"
                     onClick={() => send({ type: "tab.close", index: tabIndex })}
                   >
-                    <Icon name="close" size={11} />
+                    <Icon name="close" size={10} />
                   </button>
                 ) : null}
               </div>
@@ -321,7 +344,7 @@ function Chrome() {
           aria-label="New tab"
           onClick={() => send({ type: "tab.new" })}
         >
-          <Icon name="plus" size={15} />
+          <Icon name="plus" size={13} />
         </button>
         <span
           className={`bridge-dot ${connected ? "on" : ""}`}
@@ -337,7 +360,7 @@ function Chrome() {
             aria-label="Back"
             onClick={() => send({ type: "command", name: "back" })}
           >
-            <Icon name="back" />
+            <Icon name="back" size={14} />
           </button>
           <button
             className="nav-icon"
@@ -345,7 +368,7 @@ function Chrome() {
             aria-label="Forward"
             onClick={() => send({ type: "command", name: "forward" })}
           >
-            <Icon name="forward" />
+            <Icon name="forward" size={14} />
           </button>
           <button
             className={`nav-icon ${loading ? "spinning" : ""}`}
@@ -353,13 +376,13 @@ function Chrome() {
             aria-label="Reload"
             onClick={() => send({ type: "command", name: "reload" })}
           >
-            <Icon name="reload" />
+            <Icon name="reload" size={14} />
           </button>
         </div>
 
         <div className={`omnibox ${secure ? "secure" : ""}`}>
           <span className="scheme">
-            <Icon name={secure ? "lock" : "globe"} size={14} />
+            <Icon name={secure ? "lock" : "globe"} size={12} />
           </span>
           <input
             ref={addressRef}
@@ -368,7 +391,10 @@ function Chrome() {
             onChange={(event) => setUrl(event.target.value)}
             onFocus={(event) => {
               setEditing(true);
-              event.currentTarget.select();
+              event.currentTarget.setSelectionRange(
+                event.currentTarget.value.length,
+                event.currentTarget.value.length,
+              );
             }}
             onBlur={() => setEditing(false)}
             onKeyDown={(event) => {
@@ -393,7 +419,7 @@ function Chrome() {
           onClick={toggleAgent}
           title="Toggle Agent panel"
         >
-          <Icon name="sparkle" size={15} />
+          <Icon name="sparkle" size={13} />
           <span>Agent</span>
         </button>
       </div>

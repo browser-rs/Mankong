@@ -83,6 +83,8 @@ apps/desktop        winit shell, CEF panes, layout, macOS shims, loopback UI ser
   src/chrome_server loopback HTTP + WebSocket for the React UI
   src/mac_pump.rs   CFRunLoopTimer CEF pump
   src/mac_app.rs    NSApplication CefAppProtocol shim + sendEvent swizzle
+  src/mac_drag.rs   CSS app-region -> native window drag
+  src/mac_window.rs frameless rounded corners
   src/native_view.rs per-platform child view bounds/hidden
 crates/mk-proto     shared types (ElementRef/Rect/HostEvent)
 crates/mk-page      Observation/Action/Verdict/AxNode
@@ -94,7 +96,7 @@ packages/chrome-ui  React chrome + right-side Agent panel (?view=agent)
 
 - Chrome UI is served over `127.0.0.1` HTTP + WebSocket with a random port and UUID token. `mankong://` + CEF Message Router is **not** implemented yet.
 - Agent panel is a separate right-side CEF browser (360 DIP), not an overlay. Opening it shrinks content width.
-- Rust→UI state: `active`, `tabs`, `url`, `loading`, `agent`, `agent_running`, `agent_events`. UI→Rust: `tab.select`, `tab.new`, `tab.close`, `navigate`, `command`, `agent.toggle`, `agent.ask`, `agent.cancel`, `approval.resolve`, `state.request`.
+- Rust→UI state: `active`, `tabs`, `url`, `loading`, `agent`, `agent_running`, `agent_events`, `custom_chrome`. UI→Rust: `tab.select`, `tab.new`, `tab.close`, `navigate`, `command`, `agent.toggle`, `agent.ask`, `agent.cancel`, `approval.resolve`, `window.close`, `window.minimize`, `window.toggle_maximize`, `state.request`.
 - Agent events: `assistant` / `user` / `tool_call` / `tool_result` / `finished` / `cancelled` / `error`. Side-effecting tools go through `mk_tools::ApprovalGate`; the panel answers `approval.resolve`.
 
 ## Cross-platform + CI
@@ -119,6 +121,9 @@ packages/chrome-ui  React chrome + right-side Agent panel (?view=agent)
 - winit's macOS content view is **flipped (top-left origin)**. `SetAsChild` bounds and `NSView setFrame:` both use top-left here; do not convert to bottom-left.
 - Create browsers only after `on_context_initialized` (currently via `UserEvent::CefReady`). Keep the `Client` alive in `Pane._client`; dropping it silences load/display callbacks.
 - Resize child views with `setFrame` + `was_resized`; hide with `was_hidden` + `setHidden`. `Page.captureScreenshot` can hang when the window is fully occluded.
+- **macOS is frameless on purpose**: `with_decorations(false)` + transparent window, `mac_window.rs` rounds the content layer, and the React chrome draws the traffic lights. `custom_chrome` is sent in state; Windows/Linux keep native decorations.
+- **Keep the app-region CSS**: `.tabbar`/`.toolbar` need `-webkit-app-region: drag`, and tabs/inputs/buttons need `no-drag`. CEF reports both draggable and non-draggable rects; `mac_drag.rs` installs a local `NSEvent` monitor and calls `performWindowDragWithEvent`. Removing the CSS or the monitor breaks window dragging.
+- Chrome pane height is **72 DIP**: keep `CHROME_HEIGHT` in `app.rs` in sync with `html/body/#root/.chrome` in `styles.css`. Traffic lights are part of the chrome pane, not a native titlebar.
 
 ## Agent / security
 

@@ -20,12 +20,23 @@ pub struct BrowserState {
     pub hidden: bool,
     /// `Some(index)` for content tabs, `None` for the chrome UI browser.
     pub tab: Option<usize>,
+    /// Draggable chrome regions reported by the renderer (CSS app-region).
+    pub drag_regions: Vec<DragRect>,
     /// Runtime used to spawn the CDP actor when the browser is created.
     pub cdp_runtime: Option<tokio::runtime::Handle>,
     /// Keeps the CDP observer/registration alive on the UI side.
     pub cdp: Option<mk_host_cef::CdpBinding>,
     /// Persistent page session: stable refs, epoch, observation cache.
     pub cdp_page: Option<Arc<mk_host_cef::PageSession>>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DragRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub draggable: bool,
 }
 
 pub type SharedBrowser = Arc<Mutex<BrowserState>>;
@@ -55,6 +66,10 @@ wrap_client! {
                 Arc::clone(&self.state),
                 self.proxy.clone(),
             ))
+        }
+
+        fn drag_handler(&self) -> Option<DragHandler> {
+            Some(MankongDragHandler::new(Arc::clone(&self.state)))
         }
     }
 }
@@ -226,7 +241,6 @@ wrap_display_handler! {
         state: SharedBrowser,
         proxy: EventLoopProxy<UserEvent>,
     }
-
     impl DisplayHandler {
         fn on_address_change(
             &self,
@@ -254,6 +268,55 @@ wrap_display_handler! {
                 let _ = self.proxy.send_event(UserEvent::Title { tab, title });
             }
             let _ = self.proxy.send_event(UserEvent::ChromeRefresh);
+        }
+    }
+}
+
+wrap_drag_handler! {
+    struct MankongDragHandler {
+        state: SharedBrowser,
+    }
+
+    impl DragHandler {
+        fn on_draggable_regions_changed(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            regions: Option<&[DraggableRegion]>,
+        ) {
+            let is_chrome = self
+                .state
+                .lock()
+                .expect("browser state poisoned")
+                .tab
+                .is_none();
+            if !is_chrome {
+                return;
+            }
+
+            let region_count = regions.unwrap_or(&[]).len();
+            tracing::debug!(count = region_count, "chrome drag regions changed");
+
+            let rects: Vec<DragRect> = regions
+                .unwrap_or(&[])
+                .iter()
+                .map(|region| DragRect {
+                    x: f64::from(region.bounds.x),
+                    y: f64::from(region.bounds.y),
+                    width: f64::from(region.bounds.width),
+                    height: f64::from(region.bounds.height),
+                    draggable: region.draggable != 0,
+                })
+                .collect();
+
+            tracing::info!(count = rects.len(), ?rects, "chrome drag regions changed");
+            self.state
+                .lock()
+                .expect("browser state poisoned")
+                .drag_regions = rects.clone();
+
+            #[cfg(target_os = "macos")]
+            crate::mac_drag::set_regions(rects);
         }
     }
 }

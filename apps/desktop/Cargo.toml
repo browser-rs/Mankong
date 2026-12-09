@@ -47,6 +47,7 @@ cef = { version = "156", features = ["build-util"] }
 core-foundation = "0.9"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSGeometry"] }
+block2 = "0.6"
 semver = "1"
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]

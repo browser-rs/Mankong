@@ -290,31 +290,38 @@ Phase 0 的 chrome 层已经从 data URL 占位页换成真实 React UI：
   - `command { name: back|forward|reload }` → 当前标签历史/刷新；
   - `agent.toggle { open }` → 记录状态并回推；
   - `agent.cancel` / `approval.resolve` → 见 2.15；
+  - `window.close` / `window.minimize` / `window.toggle_maximize` → macOS 自绘 traffic lights；
   - `state.request` → 请求当前状态。
 - Rust 通过同一个 WebSocket 回推：
-  - `{ type: "state", active, url, tabs: [{index,title,url,loading}], agent, agent_running, agent_events }`；
+  - `{ type: "state", active, url, tabs: [{index,title,url,loading}], agent, agent_running, agent_events, custom_chrome }`；
   - 在 title/address/loading 变化、标签切换、Agent 开关/执行时触发。
 
-UI 设计（2026-12 刷新）：
+UI 设计（2026-12 刷新，紧凑 / 类桌面 chrome）：
 
-- chrome 高度从 88px 提升到 **112px**；
-- macOS 隐藏原生标题栏文字，只保留 traffic lights，标题由 active tab 承担；
-- 浮动标签：域名首字母 favicon、加载 spinner、active 阴影、横向滚动、悬停/当前标签显示 ×；
-- SVG 导航按钮、胶囊地址栏（https 锁图标、在线加载指示）、右侧 Agent 胶囊按钮；
-- 底部 2px 不确定进度条；
-- Cmd/Ctrl+L 聚焦地址栏，Cmd/Ctrl+R 刷新，Cmd/Ctrl+T 新建标签，Cmd/Ctrl+W 关闭当前标签（仅 chrome UI 聚焦时）。
+- chrome 高度 **72px**（30px tabbar + 42px toolbar）；macOS 去掉原生标题栏；
+- macOS 无边框透明窗口 + 10px 圆角；左上角自绘 traffic lights（关闭 / 最小化 / 缩放）；
+- 窗口拖动使用 CEF 的 `-webkit-app-region: drag`：Blink 上报可拖拽/不可拖拽矩形，`mac_drag.rs` 用本地 NSEvent monitor 调 `performWindowDragWithEvent`；
+- 浮动标签：域名首字母单色 favicon、加载 spinner、active 阴影、横向滚动、悬停/当前标签显示 ×；
+- SVG 导航按钮、扁平地址栏（https 锁图标、在线加载指示）、右侧 Agent 按钮；
+- 底部 1.5px 不确定进度条；
+- Cmd/Ctrl+L 聚焦地址栏，Cmd/Ctrl+R 刷新，Cmd/Ctrl+T 新建标签，Cmd/Ctrl+W 关闭当前标签（仅 chrome UI 聚焦时）；
+- 新标签页只保留小号 M 标、`Mankong` 和 `New Tab`，不再使用渐变/大卡片。
 
 实测：
 
 - UI 正常渲染：标签栏（Example Domain / Tab B / +）、地址栏、Agent 按钮、bridge 连接点；
 - 通过 WS 发送 `tab.select index=1`：内容切到 Tab B，UI 同时把 Tab B 高亮、地址栏清空（data URL 不显示）、窗口标题变为 Tab B；
 - `Cmd+T` 新建标签，标题为 `New Tab`，内容为内置启动页；通过 WS 发送 `tab.close index=2` 关闭后 active 正确回退且无崩溃；
-- chrome UI 与内容 browser 分层正常（112px chrome + 下方 content）。
+- 自定义缩放按钮（WS `window.toggle_maximize`）在 1280×800 与 2560×1332 之间切换正常；`window.close` 能退出应用；
+- chrome UI 与内容 browser 分层正常（72px chrome + 下方 content）；
+- CEF 上报的拖拽区域同时包含 tabbar/toolbar 大矩形和控件/标签/地址栏的“洞”，`mac_drag` 会优先命中不可拖拽区域；
+- 由于自动化环境没有辅助访问权限，鼠标拖动窗口没有做事件回放，需人工确认。
 
 安全/边界：
 
 - 目前只绑 `127.0.0.1`，随机端口 + token；这是 Phase 0 开发路径；
 - 生产化仍建议改成 `mankong://ui` + CEF Message Router，避免本地 HTTP 端口；
+- 无边框/自绘窗口目前只在 macOS 启用；Windows/Linux 仍使用原生标题栏；
 - Agent 面板见 2.15。
 
 ### 2.15 Agent 面板
