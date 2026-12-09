@@ -1,0 +1,4 @@
+[env]
+# Mankong supports macOS 26+ only. Keep this in sync with the Info.plist
+# post-processing in apps/desktop/src/bin/mankong-bundle.rs.
+MACOSX_DEPLOYMENT_TARGET = "26.0"

@@ -1,6 +1,6 @@
 # AGENTS.md — Mankong
 
-Cross-platform Agent-native browser. Current stage: **Phase 0 (CEF + winit)**. macOS arm64 is runtime-verified; Windows/Linux compile through CI but are not runtime-verified yet.
+Cross-platform Agent-native browser. Current stage: **Phase 0 (CEF + winit)**. macOS 26 arm64 is runtime-verified; Windows/Linux (x64 + arm64) compile through CI but are not runtime-verified yet.
 
 ## Fast verification
 
@@ -23,6 +23,8 @@ cargo run --bin mankong-bundle -- mankong-desktop target/bundle
 ```
 
 First CEF build downloads ~1 GB and compiles the C++ wrapper (20–40 min). Requires `cmake` and `ninja` (`brew install cmake ninja`).
+
+macOS minimum is **26.0**: `.cargo/config.toml` sets `MACOSX_DEPLOYMENT_TARGET=26.0`, and `mankong-bundle` post-processes `Info.plist` (`LSMinimumSystemVersion=26.0`). Do not lower it without checking CEF/Chromium support.
 
 **Do not run `cargo run -p mankong-desktop` on macOS.** CEF needs the `.app` bundle, helper apps and `Contents/Frameworks`. Run the bundled binary:
 
@@ -87,8 +89,9 @@ packages/chrome-ui  React chrome + right-side Agent panel (?view=agent)
 - Windows child bounds are multiplied by `scale_factor`; macOS/Linux use DIP/X11 coordinates.
 - `mankong-bundle` cfg-dispatches to `build_util::mac` / `build_util::win` / `build_util::linux`.
 - **Windows CEF sandbox/bootstrap (Gate B) is not implemented.** Do not claim Windows is production-safe.
-- CI is `.github/workflows/ci.yml`: macOS arm64 + Intel, Windows x64, Ubuntu 22.04/24.04. CEF is cached in `.cef` through `CEF_PATH`; first run downloads ~1 GB per platform.
+- CI is `.github/workflows/ci.yml`: macOS 26 arm64, Windows x64, Ubuntu 22.04/24.04 x64 + 24.04 arm64. CEF is cached in `.cef` through `CEF_PATH`; first run downloads ~1 GB per platform.
 - CI's quality job rebuilds `packages/chrome-ui` and fails if committed `dist/` is stale. Always rerun `bun run build` after UI edits.
+- Release is `.github/workflows/release.yml` on `v*` tags / manual dispatch: builds `--release` bundles for macOS arm64, Windows x64, Linux x64/arm64 and attaches them to the GitHub Release. Artifacts are unsigned; signing/notarization is still pending.
 
 ## CEF + winit non-negotiables
 

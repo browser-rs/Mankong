@@ -33,9 +33,9 @@ packages/chrome-ui  # React + Vite chrome UI（构建到 dist 后嵌入二进制
 
 - Rust stable（1.85+）
 - CMake / Ninja
-- macOS：Xcode Command Line Tools；首次构建会下载约 1GB CEF 二进制
-- Windows：sandbox 构建需要 DLL + `bootstrap.exe`（Phase 0 Gate B）
-- Linux：X11 / XWayland；CEF 沙箱依赖 user namespaces 或 setuid `chrome-sandbox`
+- macOS：**macOS 26+**；Xcode Command Line Tools；首次构建会下载约 1GB CEF 二进制
+- Windows：x64；sandbox 构建需要 DLL + `bootstrap.exe`（Gate B，未完成）
+- Linux：x64/arm64；X11 / XWayland；CEF 沙箱依赖 user namespaces 或 setuid `chrome-sandbox`
 
 macOS：
 
@@ -83,12 +83,21 @@ CEF 在 macOS 上需要 `.app` bundle 和 helper app；直接 `cargo run -p mank
 
 ## 跨平台与 CI
 
-- macOS arm64 是当前唯一 runtime 验证过的平台；Windows/Linux 已通过 CI 编译，但尚未 runtime 验证。
+- macOS 26+ arm64 是当前唯一 runtime 验证过的平台；Windows x64、Linux x64/arm64 已通过 CI 编译，但尚未 runtime 验证。
 - `native_view.rs` 已实现 Windows（`SetWindowPos`/`ShowWindow`）和 Linux X11（`XMoveResizeWindow`/`XMapWindow`）子视图控制；Linux 需要 X11/XWayland，Wayland 窗口化暂不支持。
 - `mankong-bundle` 会按平台分发：macOS 生成 `.app`+helper，Windows/Linux 把 CEF runtime 放到目标目录旁。
 - Windows CEF sandbox/bootstrap（Gate B）尚未实现，不要把 Windows 构建当作生产安全版本。
-- CI：`.github/workflows/ci.yml`，覆盖 macOS arm64/Intel、Windows x64、Ubuntu 22.04/24.04；CEF 二进制缓存在 `.cef`。
+- CI：`.github/workflows/ci.yml`，覆盖 macOS 26 arm64、Windows x64、Ubuntu 22.04/24.04 x64 + 24.04 arm64；CEF 二进制缓存在 `.cef`。
+- Release：`.github/workflows/release.yml`，push `v*` tag 或手动触发，产出 macOS arm64 / Windows x64 / Linux x64/arm64 的 release 包并上传 GitHub Release；目前未签名/未公证。
 - CI 会重新构建 `packages/chrome-ui` 并检查 `dist/` 是否最新；改 UI 后必须重新 `bun run build`。
+
+## Release 打包
+
+```bash
+cargo run --release --bin mankong-bundle -- --release mankong-desktop target/bundle
+```
+
+macOS 生成 `target/bundle/mankong-desktop.app`，并把 `LSMinimumSystemVersion` 设为 26.0；Windows/Linux 生成带 CEF runtime 的目录。CI 在 `v*` tag 上会自动构建并上传 release 包。
 
 ## 运行 Agent smoke
 
