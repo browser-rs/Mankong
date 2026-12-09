@@ -13,7 +13,7 @@
 
 ## 当前状态
 
-**A1/A2/A4/A5 + C1/C2/C3 + 最小 Agent loop + React chrome UI + Agent 面板 已在 macOS arm64 通过首轮验收**：winit 窗口 + React chrome（标签/地址栏/Agent 入口 + 双向状态桥）+ 右侧 Agent 面板 + 两个 content browser + external pump；窗口 resize；标签切换；CDP session；稳定 ref + epoch 的结构化观测；AX 融合；观测缓存；真实点击 + before/after 核验；导航后旧 ref 返回 `StaleRef`；`mk-tools` + `mk-agent` 跑通 scripted 和真实 Qwen3.8-Flash-Next（OpenAI / Anthropic 两条适配器）任务；Agent 面板显示流式消息/工具卡。空闲 CPU 约 4.2%（主进程）/ 4.7%（含 helper），主进程 RSS 约 190MB，bundle 约 339MB。IME 组合输入仍需人工验证。
+**A1/A2/A4/A5 + C1/C2/C3 + 最小 Agent loop + React chrome UI + Agent 面板 已在 macOS arm64 通过首轮验收**：winit 窗口 + React chrome（标签/地址栏/Agent 入口 + 双向状态桥）+ 右侧 Agent 面板 + 两个 content browser + external pump；窗口 resize；标签切换；CDP session；稳定 ref + epoch 的结构化观测；AX 融合；观测缓存；真实点击 + before/after 核验；导航后旧 ref 返回 `StaleRef`；`mk-tools` + `mk-agent` 跑通 scripted 和真实 Qwen3.8-Flash-Next（OpenAI / Anthropic 两条适配器）任务；Agent 面板显示流式消息/工具卡。Agent 副作用工具执行前需要 Allow/Deny 审批，面板支持 Stop 与内存会话历史恢复。空闲 CPU 约 4.2%（主进程）/ 4.7%（含 helper），主进程 RSS 约 190MB，bundle 约 339MB。IME 组合输入仍需人工验证。
 
 已搭好最小工作区：
 
